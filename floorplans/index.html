@@ -414,7 +414,11 @@ body.pdfmode { --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #b
 .calnew { margin-top: 2px; }
 .calwrap { display: grid; gap: 16px; }
 @media (min-width: 900px) { .page#viewCalendar { max-width: 1280px; } .calwrap { grid-template-columns: 2fr 1fr; align-items: start; } .calday { position: sticky; top: 12px; } }
-.evitem { display: grid; gap: 8px; }
+.evitem { display: grid; gap: 0; }
+.evitem .evrow[aria-expanded="true"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.evitem .evcard.compact { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+.evmeta { font-size: 13px; color: var(--muted); }
+.inled { position: fixed; z-index: 55; box-sizing: border-box; padding: 6px 8px; font: 400 14px/1.35 var(--font-ui, inherit); color: var(--ink); background: var(--panel); border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .3); resize: none; }
 .evrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font: inherit; color: inherit; cursor: pointer; }
 .evrow:hover, .evrow[aria-expanded="true"] { border-color: var(--accent); }
 .evrow .sinfo { min-width: 0; flex: 1; }
@@ -466,14 +470,12 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   .heading { grid-template-columns: minmax(0, 1fr); }
   .hero h1 { font-size: 32px; }
   .hr { justify-content: flex-start; }
-  .work { display: block; }
-  .palette { position: static; width: auto; margin: 0 0 12px; max-height: none; overflow: visible; gap: 8px; }
-  .palette > * { width: auto; }
-  .work.lcol .palette { display: none; }
-  .rpanel { position: static; width: auto; margin: 12px 0 0; overflow: visible; }
-  .work:not(.rpan) .rpanel { display: none; }
-  .work.rpan .rpanel { width: auto; margin-left: 0; }
-  .rpin { width: auto; }
+  .palette { position: fixed; left: 0; top: 0; bottom: 0; z-index: 45; width: min(280px, 86vw); max-height: none; margin: 0; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); box-shadow: 4px 0 24px rgb(0 0 0 / .25); overflow-y: auto; transform: none; transition: transform .25s ease, visibility 0s; }
+  .palette > * { width: 100%; }
+  .work.lcol .palette { width: min(280px, 86vw); margin: 0; padding: 12px; opacity: 1; transform: translateX(-105%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+  .rpanel { position: fixed; right: 0; top: 0; bottom: 0; z-index: 45; width: min(300px, 90vw) !important; margin: 0 !important; padding: 12px; box-sizing: border-box; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -4px 0 24px rgb(0 0 0 / .25); overflow-y: auto; transform: translateX(105%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+  .work.rpan .rpanel { transform: none; visibility: visible; transition: transform .25s ease, visibility 0s; }
+  .rpin { width: 100%; }
   .inspector { max-height: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -636,6 +638,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
           <button class="mi" id="pdfBtn" type="button"><span>Save as PDF</span></button>
           <button class="mi" id="shareBtn" type="button"><span>Share floor plan</span></button>
           <hr>
+          <button class="mi" id="dupLayoutBtn" type="button"><span>Duplicate layout</span></button>
           <button class="mi" id="layoutOptsBtn" type="button"><span>Layout editor options</span></button>
           <hr>
           <button class="mi" id="defaultBtn" type="button"><span>Reload default layout</span></button>
@@ -1146,6 +1149,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   <span class="lbl" id="newRoomsL" style="font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">Rooms</span>
   <div class="checks" id="newRooms"></div>
   <p class="fine" id="newWarn" style="margin:6px 10px 0"></p>
+  <label class="chk2" id="nwClearRow" hidden style="margin:10px 10px 0"><input type="checkbox" id="nwClear"><span>Clear member names</span></label>
   <div class="dlgfoot">
     <button class="btn" id="newCancel" type="button">Cancel</button>
     <button class="btn primary" id="newGo" type="button" disabled>Create</button>
@@ -1775,6 +1779,55 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   $('gbUp').addEventListener('click', function () { gbEdit(function (t) { t.gfs = clamp((t.gfs || GB_FS) + 1.5, 6, 60); }); });
   $('gbRl').addEventListener('click', function () { gbEdit(function (t) { t.grot = norm((t.grot || 0) - 5); if (!t.grot) delete t.grot; }); });
   $('gbRr').addEventListener('click', function () { gbEdit(function (t) { t.grot = norm((t.grot || 0) + 5); if (!t.grot) delete t.grot; }); });
+  /* Double click a text box or name box to type right on the plan. */
+  var inl = null;
+  function stopInline() { if (!inl) return; var t = inl; inl = null; if (t.ta.parentNode) t.ta.remove(); commit(); }
+  function inlineEdit(kind, id) {
+    stopInline();
+    var host = kind === 'gbox' ? gboxHost(byId(id)) : byId(id);
+    if (!host) return;
+    var ta = document.createElement('textarea'); ta.className = 'inled';
+    ta.setAttribute('aria-label', kind === 'gbox' ? 'Member names' : 'Label text');
+    ta.maxLength = kind === 'gbox' ? 2000 : 400;
+    ta.value = kind === 'gbox' ? (host.guests || '') : (host.text || '');
+    document.body.appendChild(ta);
+    inl = { ta: ta };
+    function place() {
+      var n = kind === 'gbox' ? gboxFor(host.id) : nodeFor(host.id); if (!n) return;
+      var r = n.getBoundingClientRect();
+      ta.style.left = Math.max(4, r.left - 4) + 'px'; ta.style.top = Math.max(4, r.top - 4) + 'px';
+      ta.style.width = Math.max(160, r.width + 8) + 'px'; ta.style.height = Math.max(58, r.height + 8) + 'px';
+    }
+    place();
+    ta.addEventListener('input', function () {
+      if (kind === 'gbox') {
+        host.guests = ta.value.slice(0, 2000); if (!host.guests) delete host.guests;
+        refreshGbox(host); if (sel === host.id) guestInput.value = host.guests || '';
+      } else {
+        host.text = ta.value; refreshItem(host); if (sel === host.id) textInput.value = host.text;
+      }
+      place();
+    });
+    ta.addEventListener('blur', function () { if (inl && inl.ta === ta) stopInline(); });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); stopInline(); }
+      e.stopPropagation();
+    });
+    ta.focus(); ta.select();
+  }
+  svg.addEventListener('dblclick', function (e) {
+    var els = document.elementsFromPoint(e.clientX, e.clientY), i;
+    for (i = 0; i < els.length; i++) {
+      var gb = els[i].closest && els[i].closest('.gbox');
+      if (gb) { e.preventDefault(); inlineEdit('gbox', gb.getAttribute('data-gid')); return; }
+      var tx = els[i].closest && els[i].closest('.item.txt');
+      if (tx) {
+        var it = byId(tx.getAttribute('data-id'));
+        if (it && it.kind === 'text' && (!isFix(it) || S.editFix)) { e.preventDefault(); inlineEdit('text', it.id); }
+        return;
+      }
+    }
+  });
   var asgFor = null, asgOpen = false;
   $('asgBtn').addEventListener('click', function () {
     asgOpen = !asgOpen; $('asgWrap').hidden = !asgOpen; this.setAttribute('aria-expanded', asgOpen ? 'true' : 'false');
@@ -4072,14 +4125,14 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   var coPath = [], coRows = [];
   function loadCloudList() {
     $('coList').replaceChildren(); $('coErr').textContent = 'Loading...';
-    sb('GET', '?select=id,kind,room,name,author,is_default,updated_at&order=updated_at.desc&limit=500').then(function (rows) {
+    sb('GET', '?select=id,kind,room,name,author,is_default,updated_at,cid:data->event->>cid&order=updated_at.desc&limit=500').then(function (rows) {
       coRows = rows || []; $('coErr').textContent = ''; renderCloudList();
     }, function (e) { $('coErr').textContent = cloudMsg(e); });
   }
   function renderCloudList() {
     var list = $('coList'); list.replaceChildren();
     var rows = coRows;
-    var std = rows.filter(function (r) { return r.kind === 'standard'; }), lay = rows.filter(function (r) { return r.kind === 'layout'; }), drf = rows.filter(function (r) { return r.kind === 'draft'; });
+    var std = rows.filter(function (r) { return r.kind === 'standard'; }), lay = newestPerId(rows.filter(function (r) { return r.kind === 'layout'; }), function (r) { return r.cid; }, function (r) { return r.updated_at || ''; }), drf = rows.filter(function (r) { return r.kind === 'draft'; });
     function sect(title, arr, empty) {
       list.appendChild(dm('div', 'chead', title));
       if (!arr.length) list.appendChild(dm('p', 'fine', empty));
@@ -4299,7 +4352,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   var newDlg = $('newDlg'), newMode = 'event';
   function newGoSync() {
     var n = newDlg.querySelectorAll('input[data-k]:checked').length;
-    $('newGo').disabled = !n || (newMode === 'event' && !$('nwDate').value);
+    $('newGo').disabled = !n || ((newMode === 'event' || (newMode === 'dup' && dupNeedDate)) && !$('nwDate').value);
     var a = $('newAll'); if (a) a.checked = n === newDlg.querySelectorAll('input[data-k]').length;
   }
   function openChoose() { closeMenu(); $('chooseDlg').showModal(); }
@@ -4330,9 +4383,54 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     var work = S.dirty || S.event.rooms.some(function (k) { return !S.docs[k].fresh; });
     $('newWarn').textContent = work ? 'This replaces the floorplan you are working on. Save it first if you need it.' : '';
     $('nwTitle').value = ''; $('nwHost').value = ''; $('nwDate').value = '';
+    $('nwClearRow').hidden = true; $('newGo').textContent = 'Create';
     $('newGo').disabled = true;
     newDlg.showModal();
   }
+  /* Duplicate layout: the new event window, pre-filled, then a brand new event with the same plan. */
+  var dupSnap = null, dupNeedDate = false;
+  function hasMemberNames() { return S.event.rooms.some(function (k) { return S.docs[k].items.some(function (it) { return it.guests; }); }); }
+  function openDup() {
+    closeMenu();
+    dupSnap = JSON.parse(JSON.stringify(payload())); dupNeedDate = !!S.event.date;
+    openNew('event'); newMode = 'dup';
+    var many = S.event.rooms.length > 1, box = $('newRooms');
+    $('newTitle').textContent = 'Duplicate layout';
+    $('newLead').textContent = 'Makes a new event with this same floor plan. Change anything below before it is created.';
+    $('nwTitleL').textContent = 'Event title';
+    $('nwTitle').value = S.event.name || (!many ? doc().name || '' : '');
+    $('nwHost').value = S.event.host || ''; $('nwDate').value = S.event.date || '';
+    box.querySelectorAll('input[data-k]').forEach(function (c) { c.checked = S.event.rooms.indexOf(c.getAttribute('data-k')) >= 0; });
+    S.event.rooms.forEach(function (k) {
+      if (box.querySelector('input[data-k="' + k + '"]')) return;
+      var l = document.createElement('label'); l.className = 'chk';
+      var i = document.createElement('input'); i.type = 'checkbox'; i.checked = true; i.setAttribute('data-k', k); i.addEventListener('change', newGoSync);
+      var sp = document.createElement('span'); sp.textContent = rName(k); l.appendChild(i); l.appendChild(sp); box.appendChild(l);
+    });
+    $('newWarn').textContent = '';
+    $('nwClearRow').hidden = !hasMemberNames(); $('nwClear').checked = false;
+    $('newGo').textContent = 'Duplicate';
+    newGoSync();
+  }
+  function applyDup(o, keys, m) {
+    var ev = o.event || (o.event = {}), oldDate = ev.date, oldEnd = ev.endDate, multi = !!ev.multi;
+    ev.name = m.title; ev.host = m.host; ev.date = m.date; ev.setRooms = [];
+    ['cid', 'sync', 'share', 'cname', 'needsFile'].forEach(function (f) { delete ev[f]; });
+    if (!m.date) { ev.multi = false; ev.endDate = ''; }
+    else if (multi && vDate(oldDate) && vDate(oldEnd)) {
+      var span = Math.round((ymdDate(oldEnd) - ymdDate(oldDate)) / 864e5), d = ymdDate(m.date); d.setDate(d.getDate() + span); ev.endDate = ymd(d);
+    }
+    var rooms = {};
+    keys.forEach(function (k) { rooms[k] = (o.rooms && o.rooms[k]) || { name: '', showTitle: true, notes: '', showNotes: false, items: [], fixtures: [] }; });
+    if (m.clear) keys.forEach(function (k) { (rooms[k].items || []).forEach(function (it) { delete it.guests; }); });
+    o.rooms = rooms; ev.rooms = keys; if (keys.indexOf(o.room) < 0) o.room = keys[0];
+    var err = applyEvent(o);
+    if (err) { toast(err); return; }
+    if (!m.date && keys.length === 1 && m.title) { S.docs[keys[0]].name = m.title; syncDocUI(); }
+    S.dirty = true; S.stale = true; setSaveInd(''); evCache = null; save(); showView('editor');
+    toast('Duplicated. Change what you need, then save it as a new event.');
+  }
+  $('dupLayoutBtn').addEventListener('click', openDup);
   function newEvent(keys, meta) {
     dropLocals(); keys = sortRooms(keys);
     if (!keys.length) return;
@@ -4350,6 +4448,12 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   $('newGo').addEventListener('click', function () {
     var keys = [].map.call(newDlg.querySelectorAll('input[data-k]:checked'), function (c) { return c.getAttribute('data-k'); });
     var plan = newMode === 'plan', title = $('nwTitle').value.trim().slice(0, 60);
+    if (newMode === 'dup') {
+      var snap = dupSnap, mm = { title: title, host: $('nwHost').value.trim().slice(0, 60), date: vDate($('nwDate').value), clear: !$('nwClear').hidden && $('nwClear').checked };
+      if (!snap) return;
+      guardDirty(function () { newDlg.close(); applyDup(snap, sortRooms(keys), mm); });
+      return;
+    }
     var meta = plan ? {} : { name: title, host: $('nwHost').value.trim().slice(0, 60), date: $('nwDate').value };
     guardDirty(function () {
       newDlg.close(); newEvent(keys, meta);
@@ -5366,17 +5470,24 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       o.rooms = []; o.set = Array.isArray(r.s1) ? r.s1.slice() : (Array.isArray(d.setRooms) ? d.setRooms.slice() : []);
     }
     if (!o.rooms.length) o.rooms = String(r.room || '').split(',').filter(Boolean);
+    o.cid = e && e.cid ? String(e.cid) : '';
     o.legacy = !e;
     return o;
   }
   var EV_SEL = '?kind=eq.KIND&select=id,name,author,room,updated_at,ev:data->event,d1:data->date,s1:data->setRooms&order=updated_at.desc&limit=500';
+  /* Several saves with the same event ID show as one: the newest. Different IDs always all show. */
+  function newestPerId(list, idOf, tsOf) {
+    var best = {};
+    list.forEach(function (x) { var c = idOf(x); if (c && (!best[c] || tsOf(x) > tsOf(best[c]))) best[c] = x; });
+    return list.filter(function (x) { var c = idOf(x); return !c || best[c] === x; });
+  }
   function fetchEvents(force) {
     if (evCache && !force) return Promise.resolve(evCache);
     return Promise.all([
       sb('GET', EV_SEL.replace('KIND', 'layout')),
       sb('GET', EV_SEL.replace('KIND', 'draft')).catch(function () { return []; })
     ]).then(function (res) {
-      evCache = res[0].map(evFromRow).filter(function (e) { return e.start; });
+      evCache = newestPerId(res[0].map(evFromRow).filter(function (e) { return e.start; }), function (e) { return e.cid; }, function (e) { return e.updated; });
       res[1].forEach(function (r) { var e = evFromRow(r); if (e.start) { e.draft = true; evCache.push(e); } });
       return evCache;
     });
@@ -5456,14 +5567,19 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     var nb = dm('div', 'calnew'); nb.appendChild(mkBtn('New event for this day', 'btn', function () { openNew('event'); $('nwDate').value = calSel; newGoSync(); }));
     box.appendChild(nb);
   }
-  function calEventCard(e) {
-    var st = evStatus(e), card = dm('div', 'evcard'), head = dm('div', 'evhead');
-    head.appendChild(dm('span', 'cdot big ' + st));
-    var info = dm('div', 'sinfo');
-    info.appendChild(dm('div', 'sn', e.name));
+  function calEventCard(e, compact) {
+    var st = evStatus(e), card = dm('div', 'evcard' + (compact ? ' compact' : '')), head = dm('div', 'evhead');
     var range = e.end !== e.start ? ymdDate(e.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' to ' + ymdDate(e.end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-    info.appendChild(dm('div', 'sm', [EV_STATUS[st], e.host ? 'Host: ' + e.host : '', range, e.author].filter(Boolean).join(' · ')));
-    head.appendChild(info);
+    if (compact) {
+      var mt = [e.host ? 'Host: ' + e.host : '', range, e.author].filter(Boolean).join(' · ');
+      if (mt) card.appendChild(dm('div', 'evmeta', mt));
+    } else {
+      head.appendChild(dm('span', 'cdot big ' + st));
+      var info = dm('div', 'sinfo');
+      info.appendChild(dm('div', 'sn', e.name));
+      info.appendChild(dm('div', 'sm', [EV_STATUS[st], e.host ? 'Host: ' + e.host : '', range, e.author].filter(Boolean).join(' · ')));
+      head.appendChild(info);
+    }
     if (e.pending) {
       if (S.event.cid === e.id) head.appendChild(mkBtn('Open', 'btn primary', function () { showView('editor'); }));
       head.appendChild(mkBtn('Sync now', 'btn', function () { $('calMsg').textContent = 'Syncing...'; flushPending().then(function () { evCache = null; buildCalendar(true); }); }));
@@ -5575,6 +5691,8 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
 
   /* ---------- side panels: left tools, right table and notes ---------- */
   var workEl = document.querySelector('.work'), rpEl = $('rightPanel'), rpTab = 'table', lastSelKey = '';
+  var smallMQ = window.matchMedia('(max-width: 900px)'), smallL = false;
+  function isSmall() { return smallMQ.matches; }
   function syncRP() {
     var open = workEl.classList.contains('rpan');
     rpEl.inert = !open;
@@ -5589,12 +5707,25 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     syncRP();
   }
   function syncLP() {
-    workEl.classList.toggle('lcol', !!UI.lcol);
-    $('palette').inert = !!UI.lcol;
-    $('lpToggle').setAttribute('aria-expanded', UI.lcol ? 'false' : 'true');
-    $('lpToggle').title = UI.lcol ? 'Show tables and tools' : 'Hide tables and tools';
+    var col = isSmall() ? !smallL : !!UI.lcol;
+    workEl.classList.toggle('lcol', col);
+    $('palette').inert = col;
+    $('lpToggle').setAttribute('aria-expanded', col ? 'false' : 'true');
+    $('lpToggle').title = col ? 'Show tables and tools' : 'Hide tables and tools';
   }
-  $('lpToggle').addEventListener('click', function () { UI.lcol = !UI.lcol; saveUI(); syncLP(); });
+  $('lpToggle').addEventListener('click', function () { if (isSmall()) smallL = !smallL; else { UI.lcol = !UI.lcol; saveUI(); } syncLP(); });
+  var smallChange = function () { smallL = false; if (isSmall()) setRP(false); syncLP(); fitMin(); };
+  if (smallMQ.addEventListener) smallMQ.addEventListener('change', smallChange); else if (smallMQ.addListener) smallMQ.addListener(smallChange);
+  scroller.addEventListener('pointerdown', function () { if (isSmall() && smallL) { smallL = false; syncLP(); } });
+  /* Very small windows scale the editor down instead of squeezing it. */
+  function fitMin() {
+    var z = (curView === 'editor' && window.innerWidth < 640) ? window.innerWidth / 640 : 1;
+    document.documentElement.style.zoom = z === 1 ? '' : String(z);
+  }
+  window.addEventListener('resize', function () { fitMin(); });
+  try {
+    if (window.matchMedia('(display-mode: standalone)').matches && window.outerWidth < screen.availWidth - 40) { window.moveTo(0, 0); window.resizeTo(screen.availWidth, screen.availHeight); }
+  } catch (e) {}
   $('rpToggle').addEventListener('click', function () { setRP(!workEl.classList.contains('rpan')); });
   $('rpClose').addEventListener('click', function () { setRP(false); });
   $('notesBtn').addEventListener('click', function () {
@@ -5602,7 +5733,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     else { setRP(true, 'notes'); }
   });
   function noteSel(key) {
-    if (key && key !== lastSelKey) setRP(true, 'table');
+    if (key && key !== lastSelKey && !isSmall()) setRP(true, 'table');
     lastSelKey = key;
   }
   /* notes: event notes (several rooms only) and notes for the room being edited */
@@ -5644,7 +5775,25 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   if (S.event.cid) { recallHandle(S.event.cid); if (pendGet()[S.event.cid]) setSaveInd('Saved on this computer. Not backed up to the cloud yet.'); }
   setTimeout(flushPending, 2500);
   setTimeout(scrubStandards, 4000);
+  /* Once a day: older saves of an event (same ID) and old prior versions go once they are 30 days old. The newest save of every event stays forever. */
+  function dailyCleanup() {
+    var CK = 'applebrook-clean-v1', today = todayStr();
+    try { if (localStorage.getItem(CK) === today) return; } catch (e) {}
+    var cutoff = new Date(Date.now() - 30 * 864e5).toISOString();
+    sb('GET', '?kind=eq.layout&select=id,updated_at,ev:data->event&limit=1000').then(function (rows) {
+      rows = rows || [];
+      var best = {}, open = cloudRef.__event && cloudRef.__event.id;
+      rows.forEach(function (r) { var c = r.ev && r.ev.cid; if (c && (!best[c] || (r.updated_at || '') > (best[c].updated_at || ''))) best[c] = r; });
+      var ids = rows.filter(function (r) { var c = r.ev && r.ev.cid; return c && best[c] !== r && (r.updated_at || '') < cutoff && r.id !== open; }).map(function (r) { return r.id; });
+      var chain = Promise.resolve();
+      for (var i = 0; i < ids.length; i += 40) (function (part) { chain = chain.then(function () { return sb('DELETE', '?kind=eq.layout&id=in.(' + part.map(encodeURIComponent).join(',') + ')'); }); })(ids.slice(i, i + 40));
+      return chain.then(function () { return sb('DELETE', '?kind=eq.version&updated_at=lt.' + encodeURIComponent(cutoff)); });
+    }).then(function () { try { localStorage.setItem(CK, today); } catch (e) {} }, function () {});
+  }
+  setTimeout(dailyCleanup, 7000);
   syncNamingUI();
+  if (isSmall()) setRP(false);
+  syncLP(); fitMin();
 
   /* ---------- pages, theme, settings lists ---------- */
   var prevView = 'home';
@@ -5738,6 +5887,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     if (name === 'tables') { buildTableSettings(); setCfgStatus(''); fetchConfig(); }
     if (name === 'editor') { fitSize(); renderHandles(); } else { closeMenu(); }
     if (!fromHash) { try { if (location.hash !== '#' + name) location.hash = name; } catch (e) {} }
+    try { fitMin(); } catch (e) {}
     window.scrollTo(0, 0);
   }
   var goEls = document.querySelectorAll('[data-go]');
