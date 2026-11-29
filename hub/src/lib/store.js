@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { sb, res, must } from './supabase.js'
+import { loadFloor, loadEvents } from './floor.js'
+
+// Everything one service day needs, kept live across every device.
+export function useDay(date) {
+  const [floor, setFloor] = useState(null)
+  const [settings, setSettings] = useState(null)
+  const [servers, setServers] = useState([])
+  const [day, setDay] = useState({ reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [] })
+  const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const dateRef = useRef(date)
+  dateRef.current = date
+
+  const loadDay = useCallback(async () => {
+    const d = dateRef.current
+    try {
+      const [reservations, tableState, sections, roomDays, notes, events] = await Promise.all([
+        must(res.from('reservations').select('*').eq('service_date', d).order('time')),
+        must(res.from('table_state').select('*').eq('service_date', d)),
+        must(res.from('sections').select('*').eq('service_date', d)),
+        must(res.from('room_days').select('*').eq('service_date', d)),
+        must(res.from('day_notes').select('*').eq('service_date', d).order('created_at')),
+        loadEvents(d),
+      ])
+      const ids = reservations.map(r => r.id)
+      const diners = ids.length ? await must(res.from('diners').select('*').in('reservation_id', ids).order('position')) : []
+      const pids = [...new Set([...diners.map(x => x.person_id), ...reservations.map(r => r.account_id)].filter(Boolean))]
+      const plist = pids.length ? await must(res.from('people').select('*').in('id', pids)) : []
+      const people = Object.fromEntries(plist.map(p => [p.id, p]))
+      if (d !== dateRef.current) return
+      setDay({ reservations, diners, people, tableState, sections, roomDays, notes, events })
+      setError('')
+    } catch (e) { setError(e.message) }
+  }, [])
+
+  const loadStatic = useCallback(async () => {
+    try {
+      const [f, s, sv] = await Promise.all([
+        loadFloor(),
+        must(res.from('settings').select('data').eq('id', 1)),
+        must(res.from('servers').select('*').order('name')),
+      ])
+      setFloor(f); setSettings(s[0]?.data || {}); setServers(sv); setError('')
+    } catch (e) { setError(e.message) }
+  }, [])
+
+  useEffect(() => { loadStatic() }, [loadStatic])
+  useEffect(() => { loadDay().then(() => setLoaded(true)) }, [date, loadDay])
+
+  // One channel; any change reloads the day (debounced) or the settings.
+  useEffect(() => {
+    let t = null
+    const bump = () => { clearTimeout(t); t = setTimeout(loadDay, 250) }
+    const ch = sb.channel('hub-live')
+      .on('postgres_changes', { event: '*', schema: 'reservations' }, p => {
+        if (p.table === 'settings' || p.table === 'servers') loadStatic(); else bump()
+      })
+      .subscribe()
+    const vis = () => { if (document.visibilityState === 'visible') { loadDay(); loadStatic() } }
+    document.addEventListener('visibilitychange', vis)
+    const poll = setInterval(loadDay, 60000)
+    return () => { clearTimeout(t); clearInterval(poll); sb.removeChannel(ch); document.removeEventListener('visibilitychange', vis) }
+  }, [loadDay, loadStatic])
+
+  return { floor, settings, servers, ...day, error, loaded: loaded && !!floor && !!settings, reload: loadDay, reloadStatic: loadStatic }
+}
+
+// Writes. Each one reloads so the acting screen updates even if live updates lag.
+export function actions(reload) {
+  const run = async q => { await must(q); await reload() }
+  return {
+    async saveReservation(r, diners) {
+      const row = { ...r }
+      delete row.created_at; delete row.updated_at
+      const saved = row.id
+        ? (await must(res.from('reservations').update(row).eq('id', row.id).select()))[0]
+        : (await must(res.from('reservations').insert(row).select()))[0]
+      if (diners) {
+        await must(res.from('diners').delete().eq('reservation_id', saved.id))
+        if (diners.length) await must(res.from('diners').insert(diners.map((d, i) => ({ reservation_id: saved.id, person_id: d.person_id || null, name: d.name, position: i }))))
+      }
+      await reload()
+      return saved
+    },
+    setStatus: (id, status, extra = {}) => run(res.from('reservations').update({ status, ...extra }).eq('id', id)),
+    async setTable(date, meal, room, table, patch) {
+      const cur = (await must(res.from('table_state').select('*').match({ service_date: date, meal, room, table_id: table })))[0]
+      const next = { service_date: date, meal, room, table_id: table, status: cur?.status ?? null, flags: { ...(cur?.flags || {}) }, ...patch }
+      if (patch.flags) next.flags = { ...(cur?.flags || {}), ...patch.flags }
+      await run(res.from('table_state').upsert(next))
+    },
+    async clearTables(date, meal, room, tables, flagKeys) {
+      for (const t of tables) {
+        const cur = (await must(res.from('table_state').select('*').match({ service_date: date, meal, room, table_id: t })))[0]
+        if (!cur) continue
+        const flags = { ...cur.flags }; flagKeys.forEach(k => delete flags[k])
+        await must(res.from('table_state').update({ flags }).match({ service_date: date, meal, room, table_id: t }))
+      }
+      await reload()
+    },
+    setRoomDay: (date, room, open) => open === null
+      ? run(res.from('room_days').delete().match({ service_date: date, room }))
+      : run(res.from('room_days').upsert({ service_date: date, room, open })),
+    setSection: (date, meal, room, server_id) => run(res.from('sections').upsert({ service_date: date, meal, room, server_id })),
+    saveNote: n => run(n.id ? res.from('day_notes').update({ title: n.title, body: n.body }).eq('id', n.id) : res.from('day_notes').insert(n)),
+    deleteNote: id => run(res.from('day_notes').delete().eq('id', id)),
+  }
+}
+
+export async function searchPeople(q, opts = {}) {
+  const s = q.trim()
+  if (s.length < 2) return []
+  const clean = s.replace(/[%_,()]/g, '')
+  const words = clean.split(/\s+/)
+  let query = res.from('people').select('*')
+  if (words.length > 1) query = query.ilike('first_name', `${words[0]}%`).ilike('last_name', `${words.slice(1).join(' ')}%`)
+  else query = query.or(`first_name.ilike.%${clean}%,last_name.ilike.%${clean}%,member_number.ilike.${clean}%`)
+  query = query.order('last_name').limit(8)
+  if (opts.members) query = query.eq('status', 'member')
+  return must(query)
+}
