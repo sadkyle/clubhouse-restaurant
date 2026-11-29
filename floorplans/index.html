@@ -3162,7 +3162,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   }
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ room: S.room, snap: S.snap, gridOn: S.grid, dimsOn: S.dims, docs: S.docs, fix: S.fix, cloud: cloudRef, event: S.event, dirty: S.dirty, typeDefs: localDefs().types, roomDefs: localDefs().rooms })); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify({ room: S.room, snap: S.snap, gridOn: S.grid, dimsOn: S.dims, docs: S.docs, fix: S.fix, cloud: cloudRef, event: S.event, dirty: S.dirty, clean: cleanSig, typeDefs: localDefs().types, roomDefs: localDefs().rooms })); } catch (e) {}
   }
   function loadSaved() {
     try {
@@ -3180,7 +3180,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       var odate = '';
       Object.keys(ROOMS).forEach(function (k) { if (!odate && d.docs[k] && vDate(d.docs[k].date)) odate = d.docs[k].date; });
       var event = { rooms: rooms, name: String(ev && ev.name || '').slice(0, 60), host: String(ev && ev.host || '').slice(0, 60), share: String(ev && ev.share || '').replace(/[^a-f0-9]/g, '').slice(0, 40), notes: String(ev && ev.notes || '').slice(0, 4000), cid: idClean(ev && ev.cid), sync: idClean(ev && ev.sync), cname: String(ev && ev.cname || '').slice(0, 200), needsFile: !!(ev && ev.needsFile), setRooms: ev && Array.isArray(ev.setRooms) ? ev.setRooms.filter(function (k) { return rooms.indexOf(k) >= 0; }) : [], date: ev ? vDate(ev.date) : odate, multi: !!(ev && ev.multi), endDate: ev ? vDate(ev.endDate) : '', pos: ev ? cleanPos(ev.pos, rooms) : null, locked: !!(ev && ev.locked && cleanPos(ev.pos, rooms)) };
-      return { event: event, dirty: d.dirty === true, room: has(ROOMS, d.room) ? d.room : rooms[0], snap: d.snap !== false, grid: d.gridOn === true, dims: d.dimsOn === true, docs: docs, fix: fx, cloud: d.cloud || {} };
+      return { event: event, clean: typeof d.clean === 'string' ? d.clean : null, dirty: d.dirty === true, room: has(ROOMS, d.room) ? d.room : rooms[0], snap: d.snap !== false, grid: d.gridOn === true, dims: d.dimsOn === true, docs: docs, fix: fx, cloud: d.cloud || {} };
     } catch (e) { return null; }
   }
 
@@ -3856,11 +3856,18 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   function autoTick() {
     if (pendingList().length) flushPending();
     if (curView !== 'editor' || !S.stale || S.conflict) return;
+    if (S.event.cid && !isDirty()) { S.stale = false; return; }
     if (S.event.cid) runSave({ quiet: true });
     else if (hasWork()) saveDraft();
   }
   setInterval(autoTick, 60000);
   document.addEventListener('visibilitychange', function () { if (document.hidden) autoTick(); });
+  window.addEventListener('pagehide', function () { autoTick(); });
+  /* Closing the tab or window: the browser's own leave-site warning, only when content really differs. */
+  window.addEventListener('beforeunload', function (e) {
+    var saved = !!(S.event.cid || cloudRef.__event);
+    if (curView === 'editor' && (isDirty() || (!saved && hasWork()))) { e.preventDefault(); e.returnValue = ''; return ''; }
+  });
   window.addEventListener('online', function () { flushPending(); });
   function doSave() {
     if (!S.event.cid) { openSaveDlg(false); return; }
@@ -5099,9 +5106,10 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   });
 
   /* ---------- unsaved changes ---------- */
+  var sessionResolved = false;
   var guardNext = null, guardDiscard = null, guardHash = false;
   function guardDirty(next, onDiscard, fromHash) {
-    if (!isDirty()) { next(); return; }
+    if (sessionResolved || !isDirty()) { next(); return; }
     guardNext = next; guardDiscard = onDiscard || null; guardHash = !!fromHash;
     $('unsDlg').showModal();
   }
@@ -5677,6 +5685,13 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       }, function (x) { toast(cloudMsg(x)); });
     });
   }
+  /* Right after an event opens, anything that flipped the flag without a click or key press is not an edit. */
+  var lastInput = 0;
+  ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { lastInput = Date.now(); }, true); });
+  function settleOpen() {
+    var t0 = Date.now();
+    setTimeout(function () { if (lastInput < t0 && curView === 'editor') { S.dirty = false; S.stale = false; markClean(); save(); } }, 700);
+  }
   function openEventRow(e, then) {
     guardDirty(function () {
       sb('GET', '?id=eq.' + encodeURIComponent(e.id) + '&select=data').then(function (rows) {
@@ -5684,7 +5699,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
         var err = applyLayout(JSON.stringify(rows[0].data));
         if (err) { toast(err); return; }
         adoptCloudEvent(e.id, e.rowName || e.name); save();
-        showView('editor');
+        showView('editor'); settleOpen();
         if (then) then(); else toast('Opened ' + e.name + '.');
       }, function (x) { toast(cloudMsg(x)); });
     });
@@ -5797,6 +5812,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   applyPP();
   syncLP();
   setRoom(S.room);
+  if (saved && saved.dirty && saved.clean) cleanSig = saved.clean; else if (!saved || !saved.dirty) markClean();
   if (FS_OK) idbGet('root').then(function (h) { if (h) fsRoot = h; syncFolderUI(); refreshNeedFile(); }, function () { syncFolderUI(); }); else syncFolderUI();
   if (S.event.cid) { recallHandle(S.event.cid); if (pendGet()[S.event.cid]) setSaveInd('Saved on this computer. Not backed up to the cloud yet.'); }
   setTimeout(flushPending, 2500);
@@ -5903,6 +5919,8 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       guardDirty(function () { showView(name, fromHash, true); }, resetProject, fromHash);
       return;
     }
+    if (curView === 'editor' && name !== 'editor') sessionResolved = true;
+    if (name === 'editor') sessionResolved = false;
     if (name === 'editor' && curView !== 'editor') prevView = curView;
     Object.keys(VIEWS).forEach(function (k) { $(VIEWS[k]).hidden = k !== name; });
     curView = name;
