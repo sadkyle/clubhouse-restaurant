@@ -1,6 +1,7 @@
 // Reads T's Tables data: rooms and table types (config), each room's default standard layout,
 // and event layouts from the shared calendar. Nothing here writes to floorplans.
 import { fp, must } from './supabase.js'
+import { tinfo, isSvc, chairCounts } from './tdraw.js'
 
 export async function loadFloor() {
   const [cfg, stds] = await Promise.all([
@@ -14,17 +15,17 @@ export async function loadFloor() {
   const rooms = order.map(k => {
     const R = c.rooms[k], std = standards[k]
     const tables = tablesOf(std?.data?.items || [], c.types)
-    return { key: k, name: R.name, w: R.w, h: R.h, poly: R.poly, cuts: R.cuts, std, tables, fixtures: std?.data?.fixtures || [], items: std?.data?.items || [] }
+    return { key: k, name: R.name, w: R.w, h: R.h, poly: R.poly, cuts: R.cuts, rr: R.rr, std, tables, fixtures: std?.data?.fixtures || [], items: std?.data?.items || [] }
   })
   return { rooms, types: c.types || {} }
 }
 
 export function tablesOf(items, types) {
   return items.filter(i => i.kind === 'table').map(i => {
-    const t = types[i.type] || {}
-    const seats = i.seats ?? t.seats ?? 0
-    return { id: String(i.label || i.id), label: String(i.label || ''), x: i.x, y: i.y, rot: i.rot || 0, w: t.w || 36, h: t.h || 36, shape: t.shape || 'rect', seats, max: t.max || seats, service: t.group === 'service' }
-  }).filter(t => !t.service)
+    const T = tinfo(i, types)
+    const seats = i.seats ? chairCounts(i).n : 0
+    return { id: String(i.label || i.id), label: String(i.label || ''), item: i, T, seats, service: isSvc(T) && !seats }
+  }).filter(t => !t.service && t.label)
 }
 
 // Event layouts that touch a date. One row per event; rooms listed in data.event.rooms.

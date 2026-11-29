@@ -76,14 +76,12 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 600; margin: 0; }
 .roomtab.on { background: var(--parch); border-color: var(--border); color: var(--ink); margin-bottom: -1px; }
 .roomtab .dot { width: 7px; height: 7px; border-radius: 50%; background: #6B9E5A; }
 .roomtab .dot.off { background: #B8A898; }
-.floorwrap { flex: 1; min-height: 0; padding: 14px; display: flex; align-items: center; justify-content: center; background: var(--parch); position: relative; }
+.floorwrap { flex: 1; min-height: 0; padding: 10px; display: flex; align-items: center; justify-content: center; background: #e4eae6; position: relative; }
 .floorwrap svg { max-width: 100%; max-height: 100%; }
 .floorbar { flex: none; display: flex; gap: 12px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--parch); font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .legend { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; background: var(--st-bg); border: 1.5px solid var(--st-bd); }
 .closedmsg { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #F8EEDD; padding: 6px 14px; border-radius: var(--r); font-size: 13px; font-weight: 500; }
-.tbl { cursor: pointer; }
-.tbl text { pointer-events: none; }
 
 /* buttons + forms */
 .btn { border: 1px solid var(--border); background: var(--parch); color: var(--ink); border-radius: var(--r); padding: 7px 13px; font-weight: 500; font-size: 13px; white-space: nowrap; }
@@ -203,3 +201,42 @@ select.hbtn { appearance: none; -webkit-appearance: none; padding-right: 10px; }
   .hdr .seg button { padding: 5px 8px; }
   .listtools { overflow-x: auto; }
 }
+
+/* Floor plan drawn exactly like T's Tables (its light theme tokens), plus status on the tabletop */
+.tmap { --floor: #fbfcfb; --wall: #6f7f75; --table: #ffffff; --table-edge: #7f8f85; --svc: #e4eae5; --svc-edge: #8b9a90;
+  --chair: #cdd6cf; --chair-back: #a3b2a8; --shape-edge: #7f8f85; --line-ink: #44544a; --t-ink: #16211b; --t-muted: #5b6a61;
+  --t-line: #d3dbd5; --t-panel: #f8faf8; --t-accent: #1d6a45; --t-accent-soft: #dcefe3;
+  --f-gray: #dfe5e1; --f-green: #cde6d6; --f-amber: #efe0b9; --f-blue: #d1e1ec;
+  --t-ui: 'Hanken Grotesk', system-ui, sans-serif; --t-num: 'DM Mono', ui-monospace, monospace; user-select: none; }
+.tmap .floor { fill: var(--floor); }
+.tmap .wall { fill: none; stroke: var(--wall); stroke-width: 3; stroke-linejoin: round; }
+.tmap .tbody { fill: var(--table); stroke: var(--table-edge); stroke-width: 1.6; }
+.tmap .svc .tbody { fill: var(--svc); stroke: var(--svc-edge); }
+.tmap .chair { fill: var(--chair); }
+.tmap .chairback { fill: var(--chair-back); }
+.tmap .chair.hi { stroke: var(--t-accent); stroke-width: 1.5; fill: var(--t-panel); }
+.tmap .chairback.hiring { fill: var(--chair-back); }
+.tmap .chair.dec { stroke: var(--t-accent); stroke-width: 1.5; fill: var(--t-accent-soft); }
+.tmap .chairback.dec { fill: var(--t-accent); opacity: .55; }
+.tmap .tlabel { font-family: var(--t-ui); font-weight: 700; fill: var(--t-ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.tmap .tseats { font-family: var(--t-num); font-weight: 500; fill: var(--t-muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.tmap .seam { stroke: var(--table-edge); stroke-width: 1; stroke-dasharray: 3 3; opacity: .6; }
+.tmap .shp { stroke: var(--shape-edge); stroke-width: 2; }
+.tmap .fixture .shp { stroke: var(--wall); stroke-width: 3; }
+.tmap .fill-none { fill: none; } .tmap .fill-gray { fill: var(--f-gray); } .tmap .fill-green { fill: var(--f-green); }
+.tmap .fill-amber { fill: var(--f-amber); } .tmap .fill-blue { fill: var(--f-blue); }
+.tmap .lnvis { stroke: var(--line-ink); }
+.tmap .tx { font-family: var(--t-ui); font-weight: 500; fill: var(--t-ink); text-anchor: middle; dominant-baseline: central; }
+.tmap .tx.b { font-weight: 700; }
+.tmap .gbr { fill: var(--t-panel); stroke: var(--t-line); stroke-width: 1; }
+.tmap .gbt { font-family: var(--t-ui); font-weight: 600; fill: var(--t-ink); dominant-baseline: central; }
+.tmap .live { cursor: pointer; outline: none; }
+.tmap .live:hover .tbody, .tmap .live:focus-visible .tbody { stroke-width: 2.6; }
+.tmap .tbody.ts-reserved { fill: #FDF3DC; stroke: #C4831A; stroke-width: 2.2; }
+.tmap .tbody.ts-sat { fill: #FAEAE0; stroke: #B85A28; stroke-width: 2.2; }
+.tmap .tbody.ts-dirty { fill: #F0E8F3; stroke: #8A4A9E; stroke-width: 2.2; }
+.tmap .tbody.ts-blocked { fill: #EAE5DE; stroke: #B8A898; }
+.tmap .tbody.hl { stroke: #C9973A; stroke-width: 3.5; }
+.tmap .gbr.ts-reserved { stroke: #C4831A; } .tmap .gbr.ts-sat { stroke: #B85A28; }
+.tmap .flagdot { fill: #C9973A; stroke: #fff; stroke-width: 1.5; }
+.st-open { --st-bg: #ffffff; --st-bd: #7f8f85; }

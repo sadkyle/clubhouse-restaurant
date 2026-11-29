@@ -1,63 +1,118 @@
-import { tablesOf } from './lib/floor.js'
+// Draws a room the way T's Tables does (same walls, tables, chairs, fixtures, labels),
+// with each table's service status shown on the tabletop.
 import { tableStatus } from './lib/service.js'
+import { roomPath, tinfo, isRound, isSvc, seatSlots, comboChairs, chairCounts, seatNum, fitLabel, textBox, CHAIR_W, CHAIR_D, GAP, WEIGHTS, clamp } from './lib/tdraw.js'
 
-const ST = {
-  open: ['#EFF5EB', '#6B9E5A', '#2D5A1E'], reserved: ['#FDF3DC', '#C4831A', '#7A4A00'], sat: ['#FAEAE0', '#B85A28', '#6B2800'],
-  dirty: ['#F0E8F3', '#8A4A9E', '#4A1A6A'], blocked: ['#EAE5DE', '#B8A898', '#6A5A4A'],
-}
+const PAD = 36
 
 export function FloorMap({ room, state, ctx, types, onTable, highlight = [] }) {
   const closed = !state.open
-  const evItems = state.event?.data?.rooms?.[room.key]?.items
-  const tables = closed && evItems ? tablesOf(evItems, types) : room.tables
-  const pad = 8
+  const evRoom = state.event?.data?.rooms?.[room.key]
+  const items = closed && evRoom?.items ? evRoom.items : room.items
+  const fixtures = (closed && evRoom?.fixtures?.length ? evRoom.fixtures : room.fixtures) || []
+  const stats = { seats: items.filter(i => i.kind === 'table').reduce((a, i) => a + (i.seats ? chairCounts(i).n : 0), 0), tables: items.filter(i => i.kind === 'table').length }
+  const order = it => (it.kind === 'table' || it.kind === 'chairs' ? 2 : it.kind === 'text' ? 3 : 1)
+  const sorted = [...items].sort((a, b) => order(a) - order(b))
   return (
-    <svg viewBox={`${-pad} ${-pad} ${room.w + pad * 2} ${room.h + pad * 2}`} style={{ width: '100%', height: '100%' }} role="img" aria-label={`${room.name} floor plan`}>
-      <rect x="0" y="0" width={room.w} height={room.h} fill="#fff" stroke="#3a2a1a" strokeWidth="3" rx="2" />
-      {room.fixtures.map(f => <Fixture key={f.id} f={f} />)}
-      {(closed && evItems ? evItems : room.items).filter(i => i.kind === 'chairs').map(c => <Chairs key={c.id} c={c} />)}
-      {tables.map(t => {
-        const s = closed ? { status: 'blocked' } : tableStatus(room.key, t.id, { ...ctx, roomOpen: true })
-        const [bg, bd, tx] = ST[s.status]
-        const hl = highlight.includes(t.id)
-        const flags = s.ts?.flags || {}
-        const sub = s.res ? s.res.name.split(' ').slice(-1)[0] : t.seats ? `${t.seats} seats` : ''
-        const small = t.shape === 'round' ? t.w < 44 : Math.min(t.w, t.h) < 30
-        return (
-          <g key={t.id} className="tbl" transform={`translate(${t.x} ${t.y})`} onClick={closed ? undefined : () => onTable(t, s)}
-            role={closed ? undefined : 'button'} aria-label={`Table ${t.label} ${s.status}`} style={closed ? { cursor: 'default' } : undefined}>
-            <g transform={`rotate(${t.rot})`}>
-              {t.shape === 'round'
-                ? <circle r={t.w / 2} fill={bg} stroke={hl ? '#C9973A' : bd} strokeWidth={hl ? 4 : 2} />
-                : <rect x={-t.w / 2} y={-t.h / 2} width={t.w} height={t.h} rx="2" fill={bg} stroke={hl ? '#C9973A' : bd} strokeWidth={hl ? 4 : 2} />}
-            </g>
-            <text textAnchor="middle" y={sub && !small ? -1 : 4} fontSize={small ? 10 : 12} fontWeight="700" fill={tx} fontFamily="Inter, sans-serif">{t.label}</text>
-            {sub && !small && <text textAnchor="middle" y="11" fontSize="8" fill={tx} fontFamily="Inter, sans-serif">{sub.slice(0, 12)}</text>}
-            {(flags.bread || flags.wine || flags.touch) && <circle cx={Math.min(t.w, 60) / 2 - 2} cy={-Math.min(t.h, 60) / 2 + 2} r="5" fill="#C9973A" stroke="#fff" strokeWidth="1.5" />}
-          </g>
-        )
+    <svg className="tmap" viewBox={`${-PAD} ${-PAD} ${room.w + PAD * 2} ${room.h + PAD * 2}`} style={{ width: '100%', height: '100%' }} role="img" aria-label={`${room.name} floor plan`}>
+      <path className="floor" d={roomPath(room)} />
+      <path className="wall" d={roomPath(room)} />
+      {fixtures.map(f => <Item key={f.id} it={f} types={types} stats={stats} fixture />)}
+      {sorted.map(it => {
+        if (it.kind !== 'table') return <Item key={it.id} it={it} types={types} stats={stats} />
+        const id = String(it.label || it.id)
+        const s = closed || !it.label ? null : tableStatus(room.key, id, { ...ctx, roomOpen: true })
+        return <Table key={it.id} t={it} types={types} s={s} hl={highlight.includes(id)}
+          onClick={s && !isSvc(tinfo(it, types)) ? () => onTable({ id, label: String(it.label) }, s) : undefined} />
       })}
     </svg>
   )
 }
 
-function Fixture({ f }) {
-  if (f.kind === 'rect' || f.kind === 'ellipse') {
-    const shape = f.kind === 'rect'
-      ? <rect x={-f.w / 2} y={-f.h / 2} width={f.w} height={f.h} rx="2" fill="#E9DFCB" stroke="#B8A27F" strokeWidth="1.5" />
-      : <ellipse rx={f.w / 2} ry={f.h / 2} fill="#E9DFCB" stroke="#B8A27F" strokeWidth="1.5" />
-    return <g transform={`translate(${f.x} ${f.y}) rotate(${f.rot || 0})`}>{shape}</g>
-  }
-  return null
+function Chair({ x, y, rot, kind }) {
+  return (
+    <g className="chg" transform={`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${rot.toFixed(2)})`}>
+      {kind === 'h' ? <><circle className="chair hi" r="9.5" /><circle className="chairback hiring" r="5.5" /></>
+        : kind === 'd' ? <><rect className="chair dec" x={-CHAIR_W * 0.8} y={-CHAIR_D * 0.8} width={CHAIR_W * 1.6} height={CHAIR_D * 1.6} rx="4" /><rect className="chairback dec" x={-CHAIR_W * 0.8} y={-CHAIR_D * 0.8 - 2} width={CHAIR_W * 1.6} height="6" rx="3" /></>
+        : <><rect className="chair" x={-CHAIR_W / 2} y={-CHAIR_D / 2} width={CHAIR_W} height={CHAIR_D} rx="3" /><rect className="chairback" x={-CHAIR_W / 2} y={-CHAIR_D / 2 - 1.5} width={CHAIR_W} height="4" rx="2" /></>}
+    </g>
+  )
 }
 
-function Chairs({ c }) {
-  const n = c.count || 1, pts = []
-  for (let i = 0; i < n; i++) {
-    const k = n === 1 ? 0.5 : i / (n - 1)
-    pts.push([c.x1 + (c.x2 - c.x1) * k, c.y1 + (c.y2 - c.y1) * k])
+function Table({ t, types, s, hl, onClick }) {
+  const T = tinfo(t, types)
+  const svc = isSvc(T)
+  const slots = T.combo && !t.sides ? comboChairs(t, types) : seatSlots(T, t.seats, t.seatRot, t.sides)
+  const cc = chairCounts(t)
+  const minD = Math.min(T.w, T.h)
+  let fs = clamp(minD * 0.34, 9, 14)
+  const fit = fitLabel(svc ? (t.label || T.short) : t.label, t, T, fs), nl = fit.lines.length
+  const showSub = (!svc || t.seats > 0) && t.seats > 0 && nl <= 1 && !fit.over.length
+  fs = fit.fs
+  const st = s?.status || ''
+  const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (hl ? ' hl' : '') }
+  // Name tag under the table when it's reserved or sat, in T's guest box style.
+  const tag = s?.res && (st === 'sat' || st === 'reserved') ? s.res.name.split(' ').slice(-1)[0] : ''
+  const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 13
+  const tagFlags = s?.ts?.flags || {}
+  return (
+    <g className={'item table' + (svc ? ' svc' : '') + (onClick ? ' live' : '')} onClick={onClick}
+      role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
+      aria-label={onClick ? `Table ${t.label}, ${st}${tag ? ', ' + s.res.name : ''}` : undefined}>
+      <g transform={`translate(${t.x} ${t.y}) rotate(${t.rot || 0})`}>
+        {slots.map((sl, i) => (t.cs && t.cs[i] === 'x') ? null : <Chair key={i} {...sl} kind={t.cs && t.cs[i]} />)}
+        {T.combo ? t.parts.map((p, i) => {
+          const PT = types[p.type]; if (!PT) return null
+          return <g key={i} transform={`translate(${p.ox} ${p.oy}) rotate(${p.rot})`}>{isRound(PT) ? <circle {...body} r={PT.w / 2} /> : <rect {...body} x={-PT.w / 2} y={-PT.h / 2} width={PT.w} height={PT.h} rx="4" />}</g>
+        }) : isRound(T) ? <circle {...body} r={T.w / 2} /> : <rect {...body} x={-T.w / 2} y={-T.h / 2} width={T.w} height={T.h} rx="4" />}
+        {T.merged && !T.combo && (() => {
+          let cum = -T.w / 2
+          return t.parts.map((p, i) => { cum += p.ext; return i < t.parts.length - 1 ? <line key={i} className="seam" x1={cum} y1={-T.h / 2 + 2} x2={cum} y2={T.h / 2 - 2} /> : null })
+        })()}
+        <g transform={`rotate(${-(t.rot || 0)})`}>
+          {fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num')} fontSize={fs} y={nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
+          {showSub && <text className="tseats" fontSize={fs * (minD < 40 ? 0.52 : 0.62)} y={fs * (minD < 40 ? 0.7 : 0.75)}>{seatNum(cc.n, cc.hc)}</text>}
+        </g>
+      </g>
+      {tag && (
+        <g transform={`translate(${t.x} ${t.y + tagY})`}>
+          <rect className={`gbr ts-${st}`} x={-(tag.length * 5.6 + 10) / 2} y="-8" width={tag.length * 5.6 + 10} height="16" rx="3" />
+          <text className="gbt" textAnchor="middle" fontSize="9.5">{tag}</text>
+        </g>
+      )}
+      {(tagFlags.bread || tagFlags.wine || tagFlags.touch) && <circle className="flagdot" cx={t.x + minD * 0.4} cy={t.y - minD * 0.4} r="5" />}
+    </g>
+  )
+}
+
+function Item({ it, types, stats, fixture }) {
+  const cls = fixture ? ' fixture' : ''
+  if (it.kind === 'rect' || it.kind === 'ellipse') {
+    const c = 'shp fill-' + (it.fill || 'gray')
+    return (
+      <g className={'item shape' + cls} transform={`translate(${it.x} ${it.y}) rotate(${it.rot || 0})`}>
+        {it.kind === 'rect' ? <rect className={c} x={-it.w / 2} y={-it.h / 2} width={it.w} height={it.h} rx="2" /> : <ellipse className={c} rx={it.w / 2} ry={it.h / 2} />}
+      </g>
+    )
   }
-  return <g>{pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="6" fill="#F3EADA" stroke="#B8A27F" strokeWidth="1.2" />)}</g>
+  if (it.kind === 'line') return <g className={'item line' + cls}><line className="lnvis" x1={it.x1} y1={it.y1} x2={it.x2} y2={it.y2} strokeWidth={WEIGHTS[it.weight] || 6} strokeLinecap="round" /></g>
+  if (it.kind === 'chairs') {
+    const dx = it.x2 - it.x1, dy = it.y2 - it.y1, len = Math.hypot(dx, dy) || 1, f = it.flip ? -1 : 1
+    const nx = -dy / len * f, ny = dx / len * f
+    const rot = Math.atan2(ny, nx) * 180 / Math.PI + 90
+    return <g className={'item chairs' + cls}>{Array.from({ length: it.count || 0 }, (_, i) => { const k = (i + 0.5) / it.count; return <Chair key={i} x={it.x1 + dx * k} y={it.y1 + dy * k} rot={rot} kind={it.ctype} /> })}</g>
+  }
+  if (it.kind === 'text') {
+    const b = textBox(it, stats)
+    return (
+      <g className={'item txt' + cls} transform={`translate(${it.x} ${it.y}) rotate(${it.rot || 0})`}>
+        {it.fill && it.fill !== 'none' && <rect className={'tfill fill-' + it.fill} x={-b.w / 2} y={-b.h / 2} width={b.w} height={b.h} rx={b.fs * 0.2} />}
+        {b.lines.map((l, i) => <text key={i} className={'tx' + (it.bold ? ' b' : '')} fontSize={b.fs} y={((i - (b.lines.length - 1) / 2) * b.fs * 1.25).toFixed(2)}>{l || ' '}</text>)}
+      </g>
+    )
+  }
+  if (it.kind === 'table') return <Table t={it} types={types} s={null} hl={false} />
+  return null
 }
 
 export const Legend = () => (

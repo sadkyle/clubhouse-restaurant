@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Field, Opts, Switch } from './ui.jsx'
 import { PersonPicker } from './People.jsx'
 import { PersonSheet } from './Sheets.jsx'
+import { ImportPanel } from './Import.jsx'
 import { res, must } from './lib/supabase.js'
 import { fmtDate } from './lib/time.js'
 
@@ -143,6 +144,8 @@ export function SettingsPage({ ctx, act, onClose }) {
         </div>
 
         <Servers servers={servers} sections={sections} rooms={rooms} date={date} meal={meal} act={act} reload={ctx.reloadStatic} />
+
+        <ImportPanel onDone={() => ctx.reload()} />
 
         <div className="panel">
           <h3>Guest book</h3>
