@@ -121,3 +121,14 @@ export async function searchPeople(q, opts = {}) {
   if (opts.members) query = query.eq('status', 'member')
   return must(query)
 }
+
+// A read-only snapshot of another day, for booking ahead (statuses, caps and room closures on that date).
+export async function loadSnapshot(date) {
+  const [reservations, tableState, roomDays, events] = await Promise.all([
+    must(res.from('reservations').select('*').eq('service_date', date).order('time')),
+    must(res.from('table_state').select('*').eq('service_date', date)),
+    must(res.from('room_days').select('*').eq('service_date', date)),
+    loadEvents(date),
+  ])
+  return { reservations, tableState, roomDays, events }
+}

@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
-import { STATUS_LABEL } from './lib/service.js'
-import { fullName } from './lib/rules.js'
 
+
+// v10 list categories.
 const GROUPS = [
-  { key: 'waitlist', label: 'Waitlist', st: ['waitlist'], open: true },
-  { key: 'reserved', label: 'Reservations', st: ['reserved', 'partial'], open: true },
-  { key: 'seated', label: 'Seated', st: ['seated'], open: true },
-  { key: 'finished', label: 'Finished', st: ['finished'], open: false },
-  { key: 'gone', label: 'Cancelled and no shows', st: ['cancelled', 'no_show'], open: false },
+  { key: 'waitlist', label: 'Wait list', st: ['waitlist'], open: true, accent: '#5C52A0' },
+  { key: 'reserved', label: 'Reservations', st: ['reserved', 'partial'], open: true, always: true, accent: '#7B3418' },
+  { key: 'seated', label: 'Seated', st: ['seated'], open: false, accent: '#B85A28' },
+  { key: 'finished', label: 'Finished', st: ['finished'], open: false, accent: '#8A4A9E' },
+  { key: 'gone', label: 'Cancelled / No show', st: ['cancelled', 'no_show'], open: false, accent: '#9A8878' },
 ]
+
+const lf = n => { const p = String(n || '').trim().split(/\s+/); return p.length >= 2 ? `${p[p.length - 1]}, ${p.slice(0, -1).join(' ')}` : (n || '—') }
+const srvShort = s => { const p = (s?.name || '').trim().split(/\s+/); return p.length >= 2 ? `${p[0]} ${p[1][0]}.` : p[0] }
 
 // People attached to a reservation (diners plus the account holder).
 export function partyPeople(r, diners, people) {
@@ -18,66 +21,80 @@ export function partyPeople(r, diners, people) {
   return [...ids].map(id => people[id]).filter(Boolean)
 }
 
-export function partyTags(r, ppl, date) {
-  const tags = []
+// v10's line-one markers: allergy, birthday, anniversary, alert, note.
+function markers(r, ppl, date) {
+  const out = []
   const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
-  if (allergens.length) tags.push({ cls: 'warn', text: allergens.join(', ') })
+  if (allergens.length) out.push({ cls: 'mk-allergy', title: 'Allergy: ' + allergens.join(', ') })
   for (const p of ppl) {
-    if (p.alert) tags.push({ cls: 'warn', text: `Alert: ${p.first_name}` })
     const b = dayFlag(p.birthday, date), a = dayFlag(p.anniversary, date)
-    if (b) tags.push({ cls: 'brass', text: `${p.first_name} birthday ${b === 'today' ? 'today' : b}` })
-    if (a) tags.push({ cls: 'brass', text: `Anniversary ${a === 'today' ? 'today' : a}` })
+    if (b) out.push({ cls: 'mk-bday' + (b === 'today' ? ' today' : ''), title: `${p.first_name}'s birthday ${b === 'today' ? 'today' : b}` })
+    if (a) out.push({ cls: 'mk-anniv' + (a === 'today' ? ' today' : ''), title: `Anniversary ${a === 'today' ? 'today' : a}` })
+    if (p.alert) out.push({ cls: 'mk-alert', title: `Alert: ${p.alert}` })
   }
-  return tags
+  if (r.notes) out.push({ cls: 'mk-note', title: r.notes })
+  return out
 }
 
-export function ResPill({ r, diners, people, rooms, serverOf, date, onOpen }) {
-  const names = diners.filter(d => d.reservation_id === r.id).map(d => d.name)
-  if (!names.length) names.push(r.name || 'Guest')
+export function ResPill({ r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick }) {
+  const list = diners.filter(d => d.reservation_id === r.id)
+  const names = list.length ? list.map(d => (d.person_id ? lf(d.name) : d.name)) : [lf(r.name)]
   const ppl = partyPeople(r, diners, people)
-  const tags = partyTags(r, ppl, date)
+  const mks = markers(r, ppl, date)
   const room = rooms.find(x => x.key === r.room)
   const srv = serverOf(r)
-  const typeNote = r.booking_type === 'guest' && people[r.account_id] ? `Guest of ${fullName(people[r.account_id])}`
-    : r.booking_type === 'reciprocal' ? 'Reciprocal' : r.booking_type === 'unaffiliated' ? 'No account' : ''
-  const sub = [typeNote, r.kind === 'walkin' ? 'Walk-in' : '', r.notes].filter(Boolean).join(' · ')
+  const isWait = r.status === 'waitlist'
+  const isSeated = r.status === 'seated' || r.status === 'partial'
+  const needsBread = isSeated && r.tables.some(t => tableState.find(s => s.room === r.room && s.table_id === t && s.meal === r.meal)?.flags?.bread)
+  const quick = (e, a) => { e.stopPropagation(); onQuick(r, a) }
   return (
-    <button className={`pill st-${r.status}`} onClick={() => onOpen(r)}>
-      <div className="l">
-        <div className="tm">
-          <span>{fmtTime(r.time)}</span>
-          <span>{r.status === 'partial' ? `${r.arrived} of ${r.party_size}` : r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</span>
-          {r.status !== 'reserved' && <span className={`chip st-${r.status}`}>{STATUS_LABEL[r.status]}</span>}
+    <div className={`pill st-${r.status}`}>
+      <button className="pillmain" onClick={() => onOpen(r)}>
+        <div className="l">
+          <div className="line1">
+            <span className="ptime">{isWait ? 'Wait list' : fmtTime(r.time)}</span>
+            <span className="bar">|</span>
+            <span className="pparty">{r.status === 'partial' ? `${r.arrived}/${r.party_size}p` : `${r.party_size}p`}</span>
+            {mks.length > 0 && <><span className="bar">|</span><span className="mks">{mks.map((m, i) => <i key={i} className={m.cls} title={m.title} aria-label={m.title} />)}</span></>}
+          </div>
+          {names.map((n, i) => <div className="nm" key={i}>{n}</div>)}
         </div>
-        {names.map((n, i) => <div className="nm" key={i}>{n}</div>)}
-        {sub && <div className="sub">{sub}</div>}
-        {tags.length > 0 && <div className="tags">{tags.map((t, i) => <span key={i} className={`chip ${t.cls}`}>{t.text}</span>)}</div>}
-      </div>
-      <div className="r">
-        <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? r.tables.join(' + ') : 'No table'}</div>
-        <div className="area">{room?.name || 'Any room'}{srv ? <><br />{srv.initials || srv.name}</> : null}</div>
-      </div>
-    </button>
+        <div className="r">
+          <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? r.tables.join('+') : '—'}</div>
+          <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
+        </div>
+      </button>
+      {(isWait || isSeated) && (
+        <div className="quick">
+          {isWait && <><button onClick={e => quick(e, 'reserve')}>Reserve</button><button onClick={e => quick(e, 'seat')}>Seat now</button></>}
+          {isSeated && needsBread && <button className="q-bread" onClick={e => quick(e, 'bread')}>Bread served</button>}
+          {isSeated && <button onClick={e => quick(e, 'finish')}>Finished</button>}
+        </div>
+      )}
+    </div>
   )
 }
 
-export function ResList({ reservations, ...p }) {
+export function ResList({ reservations, onWaitList, ...p }) {
   const [open, setOpen] = useState(() => Object.fromEntries(GROUPS.map(g => [g.key, g.open])))
   return (
     <div className="listscroll">
+      {onWaitList && <button className="addwait" onClick={onWaitList}>Add to wait list</button>}
       {GROUPS.map(g => {
-        const list = reservations.filter(r => g.st.includes(r.status))
-        if (!list.length && g.key !== 'reserved') return null
-        const covers = list.reduce((a, r) => a + r.party_size, 0)
+        const list = reservations.filter(r => g.st.includes(r.status)).sort((a, b) => a.time.localeCompare(b.time))
+        if (!list.length && !g.always) return null
         return (
           <div className="group" key={g.key}>
             <button className="grouphd" onClick={() => setOpen({ ...open, [g.key]: !open[g.key] })} aria-expanded={open[g.key]}>
-              {g.label} <span className="n">{list.length} · {covers} covers</span><span className="caret">{open[g.key] ? '▾' : '▸'}</span>
+              <span className="acc" style={{ background: g.accent }} />{g.label}
+              {list.length > 0 && <span className="cnt" style={{ background: g.accent }}>{list.length}</span>}
+              <span className={'caret' + (open[g.key] ? ' on' : '')}>›</span>
             </button>
-            {open[g.key] && (list.length ? list.map(r => <ResPill key={r.id} r={r} {...p} />) : <div className="empty">Nothing booked yet.</div>)}
+            {open[g.key] && (list.length ? list.map(r => <ResPill key={r.id} r={r} {...p} />) : <div className="emptycard">No reservations</div>)}
           </div>
         )
       })}
     </div>
   )
 }
+

@@ -1,37 +1,39 @@
 import { Fragment, useState } from 'react'
-import { Sheet, Field, Stepper, Opts, Switch } from './ui.jsx'
+import { Sheet, Field, Stepper, Opts, Switch, PinSheet } from './ui.jsx'
 import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
-import { STATUS_LABEL, FLAGS, can, tableStatus } from './lib/service.js'
+import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
 import { fullName, expectedEnd } from './lib/rules.js'
-import { partyPeople, partyTags } from './Host.jsx'
+import { partyPeople } from './Host.jsx'
+import { DinerList, lastFirst } from './Booking.jsx'
 import { res, must } from './lib/supabase.js'
 
 const seen = new Set()
 
-export function ReservationSheet({ r, ctx, act, onClose, onEdit }) {
+// v10 reservation view: who, allergy alert, notes, diners, server and table, then actions.
+export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
   const { date, rooms, diners, people, settings, role, serverOf } = ctx
   const ppl = partyPeople(r, diners, people)
+  const lead = people[r.account_id]
   const todays = ppl.flatMap(p => [dayFlag(p.birthday, date) === 'today' && `${p.first_name}'s birthday`, dayFlag(p.anniversary, date) === 'today' && `${fullName(p)}'s anniversary`]).filter(Boolean)
   const [celebrate, setCelebrate] = useState(() => todays.length > 0 && !seen.has(r.id))
-  const [mode, setMode] = useState(null)
-  const [arrived, setArrived] = useState(Math.max(1, r.arrived || Math.ceil(r.party_size / 2)))
-  const [seatRoom, setSeatRoom] = useState(r.room || '')
-  const [seatTables, setSeatTables] = useState(r.tables)
+  const [confirm, setConfirm] = useState(startSeat ? 'seated' : null)     // 'seated' | 'partial'
+  const [askCancel, setAskCancel] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const names = diners.filter(d => d.reservation_id === r.id)
+  const list = diners.filter(d => d.reservation_id === r.id).map(d => ({ ...d, person: people[d.person_id] }))
+  const shown = list.length ? list : [{ name: r.name, person: lead }]
   const room = rooms.find(x => x.key === r.room)
   const srv = serverOf(r)
-  const tags = partyTags(r, ppl, date)
+  const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
+  const alerts = ppl.filter(p => p.alert)
+  const marks = ppl.flatMap(p => [dayFlag(p.birthday, date) && `${p.first_name}'s birthday ${dayFlag(p.birthday, date) === 'today' ? 'today' : dayFlag(p.birthday, date)}`, dayFlag(p.anniversary, date) && `Anniversary ${dayFlag(p.anniversary, date) === 'today' ? 'today' : dayFlag(p.anniversary, date)}`]).filter(Boolean)
   const end = expectedEnd(r, settings)
-
+  const st = r.status
+  const seatable = ['reserved', 'partial', 'waitlist'].includes(st)
+  const seated = st === 'seated'
+  const done = ['finished', 'cancelled', 'no_show'].includes(st)
   const go = async fn => { setBusy(true); setErr(''); try { await fn(); onClose() } catch (e) { setErr(e.message); setBusy(false) } }
-  const seat = (partial) => go(async () => {
-    const room = seatRoom, tables = seatTables
-    if (!room || !tables.length) throw new Error('Pick a room and table.')
-    await act.saveReservation({ id: r.id, room, tables, status: partial ? 'partial' : 'seated', arrived: partial ? arrived : r.party_size, seated_at: r.seated_at || new Date().toISOString() })
-    for (const t of tables) await act.setTable(r.service_date, r.meal, room, t, { status: null, flags: { bread: true } })
-  })
+  const saveDiners = next => act.saveReservation({ id: r.id }, next.map(d => ({ name: d.name, person_id: d.person_id || d.person?.id })))
   const finish = () => go(async () => {
     await act.setStatus(r.id, 'finished', { finished_at: new Date().toISOString() })
     if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty', flags: { bread: false, wine: false, touch: false } })
@@ -39,54 +41,116 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit }) {
 
   if (celebrate) return (
     <Sheet title="Celebration today" onClose={() => { seen.add(r.id); setCelebrate(false) }}
-      footer={<button className="btn primary" onClick={() => { seen.add(r.id); setCelebrate(false) }}>Got it</button>}>
+      footer={<button className="btn big primary" style={{ flex: 1 }} onClick={() => { seen.add(r.id); setCelebrate(false) }}>Got it</button>}>
       <div className="big-modal">
         {todays.map(t => <h1 key={t}>{t}</h1>)}
-        <p className="note">{r.name} · {r.party_size} guests · {fmtTime(r.time)}</p>
+        <p className="note">{lastFirst(r.name)} · {r.party_size} guests · {fmtTime(r.time)}</p>
       </div>
     </Sheet>
   )
+  if (confirm) return <SeatConfirm r={r} mode={confirm} ctx={ctx} act={act} srv={srv} onBack={() => setConfirm(null)} onEdit={() => onEdit(r)} onDone={onClose} />
 
-  const seatable = ['reserved', 'waitlist', 'partial'].includes(r.status)
-  const seatRoomObj = rooms.find(x => x.key === seatRoom)
   return (
-    <Sheet title={r.name || 'Guest'} sub={`${fmtDate(r.service_date)} · ${fmtTime(r.time)} · ${r.party_size} guests`} onClose={onClose}
+    <Sheet title="Reservation" sub={`${fmtDate(r.service_date)} · ${r.meal === 'lunch' ? 'Lunch' : 'Dinner'}`} onClose={onClose}>
+      <div className="stack">
+        <div className="rvhead">
+          <div className="rvname">{lastFirst(r.name)}</div>
+          <div className="row" style={{ gap: 8 }}>
+            {lead?.membership_type && <span className="chip brass">{lead.membership_type}</span>}
+            {r.booking_type === 'reciprocal' && <span className="chip">Reciprocal</span>}
+            {r.booking_type === 'guest' && <span className="chip">Guest</span>}
+            <span className="note">{r.kind === 'waitlist' && st === 'waitlist' ? 'Wait list' : fmtTime(r.time)}</span>
+            <span className="note">{st === 'partial' ? `${r.arrived} of ${r.party_size}` : r.party_size} guests</span>
+            {st !== 'reserved' && <span className={`chip st-${st}`}>{STATUS_LABEL[st]}</span>}
+            {marks.map(m => <span key={m} className="chip brass">{m}</span>)}
+          </div>
+        </div>
+        {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
+        {alerts.map(p => <div key={p.id} className="allergy"><small>ALERT · {fullName(p).toUpperCase()}</small><b>{p.alert}</b></div>)}
+        {(r.notes || lead?.notes || lead?.preferences) && (
+          <div className="notesbox">
+            {r.notes && <div><small>Reservation notes</small><div>{r.notes}</div></div>}
+            {lead?.preferences && <div><small>Member preferences</small><div>{lead.preferences}</div></div>}
+            {lead?.notes && <div><small>Member notes</small><div>{lead.notes}</div></div>}
+          </div>
+        )}
+        <DinerList diners={shown} party={r.party_size}
+          onAdd={d => saveDiners([...shown, d]).catch(e => setErr(e.message))}
+          onRemove={i => saveDiners(shown.filter((_, j) => j !== i)).catch(e => setErr(e.message))} />
+        <div className="strip">
+          {srv ? <div className="row" style={{ flex: 1 }}><span className="srvdot">{srv.initials}</span><b>{srv.name}</b></div> : <div className="note" style={{ flex: 1, fontStyle: 'italic' }}>No server assigned</div>}
+          {(room || r.tables.length > 0) && <div style={{ textAlign: 'right' }}>
+            <div><b>{room?.name}</b>{r.tables.length > 0 && <span className="tpill">{r.tables.join(' + ')}</span>}</div>
+            {r.tables.length > 0 && room && <div className="note">{r.tables.reduce((a, t) => a + (room.tables.find(x => x.id === t)?.seats || 0), 0)} seat table</div>}
+          </div>}
+        </div>
+        {end && <div className="note">Expected out {fmtTime(fromMin(end))}</div>}
+        {(r.phone || r.email || r.approved_by) && <div className="note">{[r.phone && <a key="p" href={`tel:${r.phone}`}>{r.phone}</a>, r.email, r.approved_by && `Approved: ${r.approved_by}`].filter(Boolean).map((x, i) => <Fragment key={i}>{i ? ' · ' : ''}{x}</Fragment>)}</div>}
+
+        {seatable && <div className="row nowrap">
+          <button className="btn big partial" style={{ flex: 1 }} onClick={() => setConfirm('partial')} disabled={r.party_size < 2}>Partially seat</button>
+          <button className="btn big primary" style={{ flex: 2 }} onClick={() => setConfirm('seated')}>{st === 'partial' ? 'Seat the rest' : 'Seat'}</button>
+        </div>}
+        {(seated || st === 'partial') && <button className="btn big finish" disabled={busy} onClick={finish}>Finished</button>}
+        {done && <button className="btn big" disabled={busy} onClick={() => go(() => act.setStatus(r.id, r.kind === 'waitlist' ? 'waitlist' : 'reserved', { finished_at: null }))}>Restore reservation</button>}
+        <div className="row nowrap">
+          {can(role, 'book') && <button className="btn big outline" style={{ flex: 1 }} onClick={() => onEdit(r)}>Edit</button>}
+          {!done && can(role, 'book') && <button className="btn big danger" style={{ flex: 1 }} onClick={() => setAskCancel(true)}>Cancel</button>}
+          {!done && <button className="btn big" style={{ flex: 1 }} disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
+        </div>
+        {err && <div className="err">{err}</div>}
+      </div>
+      {askCancel && (
+        <Sheet title="Cancel this reservation?" sub={`${lastFirst(r.name)} · ${fmtTime(r.time)}`} onClose={() => setAskCancel(false)}
+          footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setAskCancel(false)}>Keep it</button><button className="btn big danger" style={{ flex: 1 }} disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'cancelled'))}>Cancel reservation</button></>} />
+      )}
+    </Sheet>
+  )
+}
+
+// v10 seat confirmation: In / At / With / Party of, then OK.
+function SeatConfirm({ r, mode, ctx, act, srv, onBack, onEdit, onDone }) {
+  const { rooms, roomStates } = ctx
+  const partial = mode === 'partial'
+  const [room, setRoom] = useState(r.room || '')
+  const [tables, setTables] = useState(r.tables)
+  const [picking, setPicking] = useState(!r.tables.length)
+  const [arrived, setArrived] = useState(Math.max(1, Math.min(r.party_size - 1, r.arrived || Math.ceil(r.party_size / 2))))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const roomObj = rooms.find(x => x.key === room)
+  const ok = async () => {
+    setBusy(true); setErr('')
+    try {
+      await act.saveReservation({ id: r.id, room: room || null, tables, status: partial ? 'partial' : 'seated', arrived: partial ? arrived : r.party_size, seated_at: r.seated_at || new Date().toISOString() })
+      for (const t of tables) await act.setTable(r.service_date, r.meal, room, t, { status: null, flags: { bread: true } })
+      onDone()
+    } catch (e) { setErr(e.message); setBusy(false) }
+  }
+  return (
+    <Sheet title={partial ? 'Partially seating' : 'Seating'} onClose={onBack}
       footer={<>
-        {err && <span className="err" style={{ marginRight: 'auto' }}>{err}</span>}
-        {can(role, 'book') && ['reserved', 'waitlist'].includes(r.status) && <button className="btn" onClick={() => onEdit(r)}>Edit</button>}
-        {r.status === 'reserved' && can(role, 'book') && <button className="btn danger" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'cancelled'))}>Cancel booking</button>}
-        {r.status === 'reserved' && <button className="btn" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
-        {['cancelled', 'no_show', 'finished'].includes(r.status) && can(role, 'book') && <button className="btn" disabled={busy} onClick={() => go(() => act.setStatus(r.id, r.kind === 'waitlist' ? 'waitlist' : 'reserved', { finished_at: null }))}>Restore</button>}
-        {(r.status === 'seated' || r.status === 'partial') && <button className="btn primary" disabled={busy} onClick={finish}>Finished</button>}
-        {seatable && mode !== 'seat' && <button className="btn primary" onClick={() => setMode('seat')}>{r.status === 'partial' ? 'Seat the rest' : 'Seat'}</button>}
+        {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
+        <button className="btn big" style={{ flex: 1 }} onClick={onBack}>Back</button>
+        {can(ctx.role, 'book') && <button className="btn big outline" style={{ flex: 1 }} onClick={onEdit}>Edit</button>}
+        <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={ok}>OK</button>
       </>}>
       <div className="stack">
-        <div className="row"><span className={`chip st-${r.status}`}>{STATUS_LABEL[r.status]}</span>{r.kind !== 'reservation' && <span className="chip">{r.kind === 'walkin' ? 'Walk-in' : 'Waitlist'}</span>}{tags.map((t, i) => <span key={i} className={`chip ${t.cls}`}>{t.text}</span>)}</div>
-        <dl className="kv">
-          <dt>Diners</dt><dd>{(names.length ? names.map(d => d.name) : [r.name]).map((n, i) => <div key={i} style={{ fontFamily: 'var(--serif)', fontWeight: 600 }}>{n}</div>)}</dd>
-          <dt>Table</dt><dd>{r.tables.length ? `${r.tables.join(' + ')} · ${room?.name}` : room ? room.name : 'Not assigned'}</dd>
-          {r.status === 'partial' && <><dt>Arrived</dt><dd>{r.arrived} of {r.party_size}</dd></>}
-          {srv && <><dt>Server</dt><dd>{srv.name}</dd></>}
-          {end && <><dt>Expected out</dt><dd>{fmtTime(fromMin(end))}</dd></>}
-          {r.phone && <><dt>Phone</dt><dd><a href={`tel:${r.phone}`}>{r.phone}</a></dd></>}
-          {r.email && <><dt>Email</dt><dd>{r.email}</dd></>}
-          {r.notes && <><dt>Notes</dt><dd>{r.notes}</dd></>}
-          {r.approved_by && <><dt>Approved</dt><dd>{r.approved_by}</dd></>}
-        </dl>
-        {ppl.map(p => <PersonCard key={p.id} p={p} />)}
-        {mode === 'seat' && (
-          <div className="panel" style={{ margin: 0 }}>
-            <div className="stack">
-              <Field label="Room"><Opts value={seatRoom} onChange={v => { setSeatRoom(v); setSeatTables([]) }} options={rooms.filter(x => x.tables.length && ctx.roomStates[x.key]?.open).map(x => ({ value: x.key, label: x.name }))} /></Field>
-              {seatRoomObj && <Field label="Table"><Opts multi value={seatTables} onChange={setSeatTables} options={seatRoomObj.tables.map(t => {
-                const s = tableStatus(seatRoom, t.id, { ...ctx, reservations: ctx.reservations.filter(x => x.id !== r.id), roomOpen: true, meal: r.meal })
-                return { value: t.id, label: `${t.label} · ${t.seats}${s.status !== 'open' ? ` (${s.status})` : ''}`, disabled: s.status === 'sat' || s.status === 'blocked' }
-              })} /></Field>}
-              <div className="row">
-                <button className="btn primary" disabled={busy} onClick={() => seat(false)}>Seat all {r.party_size}</button>
-                {r.status !== 'partial' && r.party_size > 1 && <><span className="note" style={{ marginLeft: 8 }}>or seat</span><Stepper value={arrived} min={1} max={r.party_size - 1} onChange={setArrived} /><button className="btn" disabled={busy} onClick={() => seat(true)}>Partially seat</button></>}
-              </div>
-            </div>
+        <div className="rvname" style={{ textAlign: 'center' }}>{lastFirst(r.name)}</div>
+        <div className="summary">
+          <div><span>In</span><b>{roomObj?.name || 'No area assigned'}</b></div>
+          <div><span>At</span><b>{tables.length ? `Table ${tables.join(' + ')}` : 'No table assigned'}</b>{!picking && <button className="btn sm" style={{ marginLeft: 'auto' }} onClick={() => setPicking(true)}>Change</button>}</div>
+          <div><span>With</span><b>{srv?.name || 'No server assigned'}</b></div>
+          <div><span>Party of</span><b>{r.party_size} guests</b></div>
+          {partial && <div><span>Arrived</span><Stepper value={arrived} min={1} max={r.party_size - 1} onChange={setArrived} /></div>}
+        </div>
+        {picking && (
+          <div className="stack" style={{ gap: 8 }}>
+            <Opts value={room} onChange={v => { setRoom(v); setTables([]) }} options={rooms.filter(x => x.tables.length && roomStates[x.key]?.open).map(x => ({ value: x.key, label: x.name }))} />
+            {roomObj && <Opts multi value={tables} onChange={setTables} options={roomObj.tables.map(t => {
+              const s = tableStatusFor(ctx, room, t.id, r.id, r.meal)
+              return { value: t.id, label: `${t.label} · ${t.seats}${s !== 'open' ? ` (${STATUS_LABEL[s].toLowerCase()})` : ''}`, disabled: s === 'sat' || s === 'blocked' }
+            })} />}
           </div>
         )}
       </div>
@@ -94,88 +158,104 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit }) {
   )
 }
 
-function PersonCard({ p }) {
-  const bits = [
-    p.allergens?.length && ['Allergens', p.allergens.join(', '), true],
-    p.alert && ['Alert', p.alert, true],
-    p.preferences && ['Preferences', p.preferences],
-    p.notes && ['Notes', p.notes],
-    p.prefer_tables?.length && ['Likes', p.prefer_tables.map(t => t.split(':')[1]).join(', ')],
-    p.avoid_tables?.length && ['Avoids', p.avoid_tables.map(t => t.split(':')[1]).join(', ')],
-  ].filter(Boolean)
-  if (!bits.length) return null
+const tableStatusFor = (ctx, room, table, excludeId, meal) => tableStatus(room, table, { ...ctx, reservations: ctx.reservations.filter(x => x.id !== excludeId), roomOpen: true, meal }).status
+
+// v10 floor quick sheet for a sat table: allergy reminder, bread toggle, more cues, full reservation.
+export function TableQuickSheet({ room, table, s, ctx, act, onClose, onOpenRes }) {
+  const { date, meal, diners, people } = ctx
+  const flags = s.ts?.flags || {}
+  const r = s.res
+  const allergens = [...new Set(partyPeople(r, diners, people).flatMap(p => p.allergens || []))]
+  const setFlag = (k, v) => act.setTable(date, meal, room.key, table.id, { flags: { [k]: v } })
+  const served = !flags.bread
   return (
-    <div className="panel" style={{ margin: 0 }}>
-      <div style={{ fontFamily: 'var(--serif)', fontWeight: 600, marginBottom: 6 }}>{fullName(p)}</div>
-      <dl className="kv">{bits.map(([k, v, red]) => <Fragment key={k}><dt>{k}</dt><dd style={red ? { color: 'var(--red)', fontWeight: 600 } : undefined}>{v}</dd></Fragment>)}</dl>
+    <Sheet title={`Table ${table.label}`} sub={`${room.name} · ${lastFirst(r.name)} · ${r.party_size} guests`} onClose={onClose}>
+      <div className="stack">
+        {allergens.length > 0 && <div className="allergy"><b>{allergens.join(', ')}</b></div>}
+        <button className={'breadbtn' + (served ? ' on' : '')} onClick={() => setFlag('bread', served)}>
+          <b>{served ? '✓ Bread served' : 'Mark bread served'}</b>
+          <small>{served ? 'Tap to unmark' : 'Sat, bread and amuse not yet served'}</small>
+        </button>
+        <div>
+          <div className="toggle"><span>Wine service requested</span><Switch on={!!flags.wine} label="Wine service requested" onChange={v => setFlag('wine', v)} /></div>
+          <div className="toggle"><span>Table touch requested</span><Switch on={!!flags.touch} label="Table touch requested" onChange={v => setFlag('touch', v)} /></div>
+        </div>
+        <button className="btn big outline" onClick={() => onOpenRes(r)}>View full reservation →</button>
+      </div>
+    </Sheet>
+  )
+}
+
+// Closed table (v10) and dirty table.
+export function TableStateSheet({ room, table, s, roomOpen, roomReason, ctx, act, onClose }) {
+  const { date, meal } = ctx
+  const [busy, setBusy] = useState(false)
+  const go = async patch => { setBusy(true); await act.setTable(date, meal, room.key, table.id, patch); onClose() }
+  if (s.status === 'dirty') return (
+    <Sheet title={`Table ${table.label}`} sub={room.name} onClose={onClose}
+      footer={<><button className="btn big" style={{ flex: 1 }} onClick={onClose}>Dismiss</button><button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={() => go({ status: null })}>Flipped, open it</button></>}>
+      <div className="big-modal"><h1 style={{ color: 'var(--ink)', fontSize: 22 }}>Needs flipping</h1></div>
+    </Sheet>
+  )
+  return (
+    <Sheet title="Table unavailable" sub={`Table ${table.label} · ${room.name}`} onClose={onClose}
+      footer={<><button className="btn big" style={{ flex: 1 }} onClick={onClose}>Dismiss</button>{roomOpen && <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={() => go({ status: null })}>Reopen table</button>}</>}>
+      <div className="big-modal"><h1 style={{ color: 'var(--ink)', fontSize: 22 }}>This table is currently closed</h1>{!roomOpen && <p className="note">{roomReason}</p>}</div>
+    </Sheet>
+  )
+}
+
+export const NOTE_TYPES = {
+  info: { label: 'Info' },
+  closure: { label: 'Closure' },
+  event: { label: 'Private event' },
+  warning: { label: 'Notice' },
+}
+
+export function DayNotesBanner({ notes, onManage }) {
+  if (!notes.length) return null
+  return (
+    <div className="daynotes">
+      {notes.map(n => (
+        <button key={n.id} className={`dnote nt-${n.type || 'info'}`} onClick={onManage}>
+          <div style={{ flex: 1, minWidth: 0 }}><b>{n.title}</b>{n.body && <div className="dbody">{n.body}</div>}</div>
+          <span className="dtag">{NOTE_TYPES[n.type || 'info'].label}</span>
+        </button>
+      ))}
     </div>
   )
 }
 
-export function TableSheet({ room, table, s, ctx, act, onClose, onOpenRes, onWalkin }) {
-  const { date, meal, role } = ctx
-  const [busy, setBusy] = useState(false)
-  const flags = s.ts?.flags || {}
-  const go = async fn => { setBusy(true); try { await fn() } finally { setBusy(false) } }
-  const setFlag = (k, v) => go(() => act.setTable(date, meal, room.key, table.id, { flags: { [k]: v } }))
-  return (
-    <Sheet title={`Table ${table.label}`} sub={`${room.name} · ${table.seats} seats · ${s.status[0].toUpperCase() + s.status.slice(1)}`} onClose={onClose}
-      footer={<>
-        {s.status === 'open' && <button className="btn primary" onClick={() => onWalkin(room, table)}>Seat walk-in</button>}
-        {s.status === 'sat' && <button className="btn primary" disabled={busy} onClick={() => go(async () => {
-          await act.setStatus(s.res.id, 'finished', { finished_at: new Date().toISOString() })
-          for (const t of s.res.tables) await act.setTable(date, meal, room.key, t, { status: 'dirty', flags: { bread: false, wine: false, touch: false } })
-          onClose()
-        })}>Finished</button>}
-        {s.status === 'dirty' && <button className="btn primary" disabled={busy} onClick={() => go(async () => { await act.setTable(date, meal, room.key, table.id, { status: null }); onClose() })}>Flipped, open it</button>}
-        {(s.status === 'open' || s.status === 'reserved') && <button className="btn" disabled={busy} onClick={() => go(() => act.setTable(date, meal, room.key, table.id, { status: 'dirty' }))}>Mark dirty</button>}
-        {can(role, 'override') && s.status !== 'sat' && <button className="btn" disabled={busy} onClick={() => go(() => act.setTable(date, meal, room.key, table.id, { status: s.ts?.status === 'blocked' ? null : 'blocked' }))}>{s.ts?.status === 'blocked' ? 'Unblock' : 'Block'}</button>}
-      </>}>
-      <div className="stack">
-        {s.res && (
-          <button className={`pill st-${s.res.status}`} onClick={() => onOpenRes(s.res)} style={{ margin: 0 }}>
-            <div className="l">
-              <div className="tm">{fmtTime(s.res.time)} · {s.res.party_size} guests</div>
-              <div className="nm">{s.res.name}</div>
-            </div>
-          </button>
-        )}
-        {s.upcoming?.length > 1 && <div className="note">Later: {s.upcoming.filter(x => x !== s.res).map(x => `${fmtTime(x.time)} ${x.name}`).join(', ')}</div>}
-        {s.status === 'sat' && (
-          <div>
-            {Object.entries(FLAGS).map(([k, f]) => (
-              <div className="toggle" key={k}><span>{f.label}</span><Switch on={!!flags[k]} label={f.label} onChange={v => setFlag(k, v)} /></div>
-            ))}
-          </div>
-        )}
-      </div>
-    </Sheet>
-  )
-}
-
-export function NotesSheet({ date, notes, act, role, onClose }) {
-  const [draft, setDraft] = useState({ title: '', body: '' })
+// v10 day notes panel: PIN first (managers skip it), then notes with types.
+export function NotesSheet({ date, notes, act, role, settings, onClose }) {
+  const [unlocked, setUnlocked] = useState(can(role, 'override'))
+  const [adding, setAdding] = useState(false)
+  const [nf, setNf] = useState({ title: '', body: '', type: 'info' })
   const [err, setErr] = useState('')
-  const add = async () => {
-    if (!draft.title.trim() && !draft.body.trim()) return
-    try { await act.saveNote({ service_date: date, ...draft }); setDraft({ title: '', body: '' }) } catch (e) { setErr(e.message) }
+  if (!unlocked) return <PinSheet settings={settings} title="Day notes" reason="Enter PIN to manage day notes" onClose={onClose} onOk={() => setUnlocked(true)} />
+  const save = async () => {
+    if (!nf.title.trim()) return
+    try { await act.saveNote({ service_date: date, title: nf.title.trim(), body: nf.body.trim(), type: nf.type }); setNf({ title: '', body: '', type: 'info' }); setAdding(false) } catch (e) { setErr(e.message) }
   }
   return (
-    <Sheet title="Day notes" sub={fmtDate(date)} onClose={onClose}>
+    <Sheet title="Day notes" sub={fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} onClose={onClose}>
       <div className="stack">
+        {!notes.length && !adding && <div className="empty" style={{ textAlign: 'center' }}>No notes for this day</div>}
         {notes.map(n => (
-          <div className="panel" key={n.id} style={{ margin: 0 }}>
-            <div className="row"><b>{n.title}</b>{can(role, 'book') && <button className="btn sm danger" style={{ marginLeft: 'auto' }} onClick={() => act.deleteNote(n.id)}>Remove</button>}</div>
-            {n.body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{n.body}</div>}
+          <div key={n.id} className={`dnote nt-${n.type || 'info'}`}>
+            <div style={{ flex: 1 }}><b>{n.title}</b>{n.body && <div className="dbody">{n.body}</div>}</div>
+            <button className="x" aria-label={`Remove ${n.title}`} onClick={() => act.deleteNote(n.id)}>×</button>
           </div>
         ))}
-        {can(role, 'book') && (
-          <div className="stack" style={{ gap: 8 }}>
-            <input className="in" placeholder="Title" aria-label="Title" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
-            <textarea className="in" placeholder="Details" aria-label="Details" value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} />
-            <div className="row end">{err && <span className="err">{err}</span>}<button className="btn primary" onClick={add}>Add note</button></div>
+        {adding ? (
+          <div className="panel stack" style={{ margin: 0 }}>
+            <Field label="Type"><Opts value={nf.type} onChange={v => setNf({ ...nf, type: v })} options={Object.entries(NOTE_TYPES).map(([k, v]) => ({ value: k, label: v.label }))} /></Field>
+            <Field label="Title"><input className="in" autoFocus value={nf.title} onChange={e => setNf({ ...nf, title: e.target.value })} /></Field>
+            <Field label="Details"><textarea className="in" rows={2} value={nf.body} onChange={e => setNf({ ...nf, body: e.target.value })} /></Field>
+            {err && <div className="err">{err}</div>}
+            <div className="row nowrap"><button className="btn big" style={{ flex: 1 }} onClick={() => setAdding(false)}>Cancel</button><button className="btn big primary" style={{ flex: 2 }} disabled={!nf.title.trim()} onClick={save}>Save note</button></div>
           </div>
-        )}
+        ) : <button className="addnote" onClick={() => setAdding(true)}>+ Add note</button>}
       </div>
     </Sheet>
   )

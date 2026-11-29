@@ -52,17 +52,34 @@ export const Switch = ({ on, onChange, label }) => (
   <button type="button" className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={!!on} aria-label={label} onClick={() => onChange(!on)} />
 )
 
-// Manager PIN gate. Resolves with true when the right PIN goes in.
-export function PinSheet({ settings, reason, onOk, onClose }) {
+// Manager PIN gate with v10's keypad. Calls onOk when the right PIN goes in.
+export function PinSheet({ settings, reason, onOk, onClose, title = 'Manager PIN' }) {
+  const target = String(settings.managerPin || '')
   const [pin, setPin] = useState('')
   const [bad, setBad] = useState(false)
-  const go = () => { if (pin === String(settings.managerPin || '')) onOk(); else { setBad(true); setPin('') } }
+  const tryPin = p => { if (p === target) onOk(); else { setBad(true); setPin(''); setTimeout(() => setBad(false), 500) } }
+  const press = k => {
+    if (k === 'del') { setPin(p => p.slice(0, -1)); return }
+    if (k === 'ok') { tryPin(pin); return }
+    if (pin.length >= Math.max(4, target.length)) return
+    const np = pin + k; setPin(np)
+    if (np.length === target.length) setTimeout(() => tryPin(np), 120)
+  }
+  useEffect(() => {
+    const kd = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter') press('ok') }
+    window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd)
+  })
   return (
-    <Sheet title="Manager PIN" sub={reason} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={go}>Approve</button></>}>
-      <div className="stack" style={{ alignItems: 'center' }}>
-        <input className="in pin" type="password" inputMode="numeric" autoFocus value={pin} maxLength={8}
-          onChange={e => { setPin(e.target.value.replace(/\D/g, '')); setBad(false) }} onKeyDown={e => e.key === 'Enter' && go()} aria-label="PIN" />
-        {bad && <div className="err">That PIN doesn't match.</div>}
+    <Sheet title={title} sub={reason} onClose={onClose}>
+      <div className="pinpad">
+        <div className={'pindots' + (bad ? ' bad' : '')} aria-live="polite" aria-label={bad ? 'Wrong PIN' : `${pin.length} digits entered`}>
+          {Array.from({ length: Math.max(4, target.length) }, (_, i) => <i key={i} className={pin.length > i ? 'on' : ''} />)}
+        </div>
+        <div className="keys">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(k => (
+            <button key={k} className={'key' + (k === 'ok' ? ' ok' : '')} onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k === 'ok' ? 'Enter' : k}>{k === 'del' ? '⌫' : k === 'ok' ? '✓' : k}</button>
+          ))}
+        </div>
       </div>
     </Sheet>
   )
