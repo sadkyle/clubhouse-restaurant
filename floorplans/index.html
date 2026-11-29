@@ -2076,6 +2076,24 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   function snap() { var d = doc(); return JSON.stringify({ name: d.name, showTitle: d.showTitle, notes: d.notes, showNotes: d.showNotes, items: d.items, fixtures: fix() }); }
   function H() { var h = hist[S.room]; if (!h) h = hist[S.room] = { undo: [], redo: [], last: snap() }; return h; }
   function syncUndo() { var h = H(); undoBtn.disabled = S.all || !h.undo.length; redoBtn.disabled = S.all || !h.redo.length; }
+  /* What counts as unsaved: a content signature taken whenever the project is marked clean. The prompts only
+     appear when the flag is set AND the content really differs from the last clean point. */
+  var cleanSig = null;
+  function contentSig() {
+    try {
+      var e = S.event, rooms = {};
+      e.rooms.forEach(function (k) { var d = S.docs[k]; rooms[k] = [d.name, d.showTitle, d.notes, d.showNotes, d.items]; });
+      return JSON.stringify([e.name, e.host, e.date, e.multi, e.endDate, e.notes, e.rooms, rooms]);
+    } catch (x) { return null; }
+  }
+  function markClean() { cleanSig = contentSig(); }
+  function isDirty() {
+    if (!S.dirty) return false;
+    if (cleanSig === null) return true;
+    var now = contentSig();
+    if (now === cleanSig) { S.dirty = false; return false; }
+    return true;
+  }
   function commit() {
     var h = H(), now = snap();
     if (now !== h.last) {
@@ -3228,7 +3246,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     fileHandle = null;
     if (S.event.cid) { cloudRef.__event = { id: S.event.cid, kind: 'layout', name: S.event.cname || S.event.name || 'Untitled' }; recallHandle(S.event.cid); }
     var rk = keys.indexOf(o.room) >= 0 ? o.room : keys[0];
-    buildRoomSelect(); setRoom(rk); syncEventUI(); syncDocUI(); commit(); S.dirty = false; S.stale = false; setSaveInd(''); save();
+    buildRoomSelect(); setRoom(rk); syncEventUI(); syncDocUI(); commit(); S.dirty = false; markClean(); S.stale = false; setSaveInd(''); save();
     return '';
   }
   function applyLayout(text) {
@@ -3669,7 +3687,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   }
   function finishOk(wrote) {
     lastWrote = wrote;
-    S.dirty = false; S.stale = false; S.conflict = false; evCache = null;
+    S.dirty = false; markClean(); S.stale = false; S.conflict = false; evCache = null;
     cloudRef.__event = { id: S.event.cid, kind: 'layout', name: S.event.cname || S.event.name || 'Untitled' };
     delete cloudRef.__draft;
     removePending(S.event.cid);
@@ -3688,7 +3706,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       function offline() {
         if (!wrote) { S.event.sync = base; return 'fail'; }
         lastWrote = true; queuePending(cid, base, row);
-        S.dirty = false; S.stale = false; save(); setSaveInd('Saved on this computer. Not backed up to the cloud yet.'); refreshPendingUI();
+        S.dirty = false; markClean(); S.stale = false; save(); setSaveInd('Saved on this computer. Not backed up to the cloud yet.'); refreshPendingUI();
         return 'queued';
       }
       if (cur.offline) return offline();
@@ -4069,7 +4087,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       $('csGo').disabled = false;
       if (!rows || !rows[0]) { $('csErr').textContent = 'The save did not go through.'; return; }
       cloudRef[refKey] = { id: rows[0].id, kind: kind, name: full };
-      if (!std) { delete cloudRef.__draft; S.dirty = false; S.stale = false; evCache = null; setSaveInd('Saved ' + nowTime()); pushShare(); }
+      if (!std) { delete cloudRef.__draft; S.dirty = false; markClean(); S.stale = false; evCache = null; setSaveInd('Saved ' + nowTime()); pushShare(); }
       save();
       var after = csAfter; csAfter = null;
       csDlg.close(); toast(std ? 'Saved as the standard layout for ' + room().name + '.' : 'Saved. Autosave is on.');
@@ -4442,7 +4460,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     if (!keys.length) return;
     meta = meta || {};
     S.event = { rooms: keys, name: meta.name || '', host: meta.host || '', date: vDate(meta.date), multi: false, endDate: '', notes: '', pos: null, locked: false, setRooms: [] };
-    S.dirty = false; S.stale = false; S.viaNext = false; S.conflict = false; fileHandle = null; setSaveInd('');
+    S.dirty = false; markClean(); S.stale = false; S.viaNext = false; S.conflict = false; fileHandle = null; setSaveInd('');
     keys.forEach(function (k) { S.docs[k] = freshDoc(); delete hist[k]; });
     Object.keys(cloudRef).forEach(function (k) { delete cloudRef[k]; });
     leaveAll(); sel = null; multi = [];
@@ -5083,7 +5101,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   /* ---------- unsaved changes ---------- */
   var guardNext = null, guardDiscard = null, guardHash = false;
   function guardDirty(next, onDiscard, fromHash) {
-    if (!S.dirty) { next(); return; }
+    if (!isDirty()) { next(); return; }
     guardNext = next; guardDiscard = onDiscard || null; guardHash = !!fromHash;
     $('unsDlg').showModal();
   }
@@ -5109,7 +5127,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     S.event = { rooms: sortRooms(visibleRooms()), name: '', host: '', date: '', multi: false, endDate: '', notes: '', pos: null, locked: false, setRooms: [] };
     Object.keys(ROOMS).forEach(function (k) { S.docs[k] = freshDoc(); delete hist[k]; });
     Object.keys(cloudRef).forEach(function (k) { delete cloudRef[k]; });
-    S.dirty = false; S.stale = false; S.viaNext = false; evCache = null; setSaveInd('');
+    S.dirty = false; markClean(); S.stale = false; S.viaNext = false; evCache = null; setSaveInd('');
     leaveAll(); sel = null; multi = [];
     buildRoomSelect(); setRoom(S.event.rooms[0]); syncEventUI(); save(); seedDefaults();
   }
@@ -5857,7 +5875,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   var closeBack = 'home';
   function closeEditor() {
     var back = prevView && prevView !== 'editor' ? prevView : 'home';
-    var saved = !!(S.event.cid || cloudRef.__event), unsaved = S.dirty || (!saved && hasWork());
+    var saved = !!(S.event.cid || cloudRef.__event), unsaved = isDirty() || (!saved && hasWork());
     if (!unsaved) { showView(back, false, true); return; }
     closeBack = back;
     $('clDraft').hidden = saved;
@@ -5881,7 +5899,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   var VIEWS = { home: 'viewHome', calendar: 'viewCalendar', drafts: 'viewDrafts', settings: 'viewSettings', rooms: 'viewRooms', tables: 'viewTables', editor: 'viewEditor' };
   function showView(name, fromHash, noGuard) {
     if (!VIEWS[name]) name = 'home';
-    if (!noGuard && curView === 'editor' && name !== 'editor' && S.dirty) {
+    if (!noGuard && curView === 'editor' && name !== 'editor' && isDirty()) {
       guardDirty(function () { showView(name, fromHash, true); }, resetProject, fromHash);
       return;
     }
