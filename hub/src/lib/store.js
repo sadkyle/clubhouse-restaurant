@@ -119,6 +119,8 @@ export async function searchPeople(q, opts = {}) {
   else query = query.or(`first_name.ilike.%${clean}%,last_name.ilike.%${clean}%,member_number.ilike.${clean}%`)
   query = query.order('last_name').limit(8)
   if (opts.members) query = query.eq('status', 'member')
+  if (opts.status) query = query.eq('status', opts.status)
+  if (opts.notStatus) query = query.neq('status', opts.notStatus)
   return must(query)
 }
 

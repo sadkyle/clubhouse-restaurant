@@ -47,7 +47,7 @@ function Table({ t, types, s, hl, onClick }) {
   const minD = Math.min(T.w, T.h)
   let fs = clamp(minD * 0.34, 9, 14)
   const fit = fitLabel(svc ? (t.label || T.short) : t.label, t, T, fs), nl = fit.lines.length
-  const showSub = (!svc || t.seats > 0) && t.seats > 0 && nl <= 1 && !fit.over.length
+  const showSub = false // seat counts stay in T's Tables; the host map shows table numbers only
   fs = fit.fs
   const st = s?.status || ''
   const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (hl ? ' hl' : '') }

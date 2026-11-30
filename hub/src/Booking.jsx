@@ -20,7 +20,8 @@ const TYPES = [
   { value: 'reciprocal', label: 'Reciprocal' },
   { value: 'unaffiliated', label: 'No account' },
 ]
-export const lastFirst = n => { const p = String(n || '').trim().split(/\s+/); return p.length >= 2 ? `${p[p.length - 1]}, ${p.slice(0, -1).join(' ')}` : (n || '') }
+import { lastFirst } from './lib/names.js'
+export { lastFirst }
 const uniq = list => [...new Map(list.filter(Boolean).map(p => [p.id, p])).values()]
 
 // Reservations, table states and room closures for whichever date is being booked.
@@ -90,17 +91,21 @@ async function sendEventRequest(b) {
 
 const Issues = ({ list }) => list.length ? <div className="alertbox">{list.map((i, n) => <div key={n}>{i.text}</div>)}</div> : null
 
-/* ─────────────────────────── New reservation wizard ─────────────────────────── */
+/* ─────────────────────────── New reservation ─────────────────────────── */
 
-const STEPS = ['Party', 'Time', 'Table', 'Notes']
+const SECTIONS = ['Party', 'Time', 'Table', 'Notes']
+const SEARCH_TABS = [
+  { key: 'member', label: 'Member', placeholder: 'Search member directory', search: { status: 'member' }, type: 'member' },
+  { key: 'reciprocal', label: 'Reciprocal', placeholder: 'Search reciprocal guests', search: { status: 'reciprocal' }, type: 'reciprocal', add: 'reciprocal' },
+  { key: 'guestbook', label: 'Guest Book', placeholder: 'Search the guest book', search: { notStatus: 'member' }, type: 'unaffiliated', add: 'guest' },
+]
 
 export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }) {
   const { settings, rooms, role, user } = ctx
-  const [step, setStep] = useState(1)
-  const [type, setType] = useState('member')
-  const [lead, setLead] = useState(null)        // the person the booking is under
-  const [guest, setGuest] = useState(null)      // for "guest of member": the guest
-  const [extra, setExtra] = useState([])        // more diners
+  const [sec, setSec] = useState(1)
+  const [tab, setTab] = useState('member')
+  const [lead, setLead] = useState(null)
+  const [extra, setExtra] = useState([])
   const [party, setParty] = useState(preset.party_size || 2)
   const [date, setDate] = useState(preset.date || ctx.date)
   const [meal, setMeal] = useState(ctx.meal)
@@ -115,78 +120,85 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
   const [sent, setSent] = useState(false)
   const day = useDayData(date, ctx)
   const dateInput = useRef(null)
+  const T = SEARCH_TABS.find(t => t.key === tab)
 
-  const diners = [
-    type === 'guest' ? (guest && { name: guest.id ? fullName(guest) : guest.name, person_id: guest.id, person: guest.id && guest }) : (lead && { name: fullName(lead), person_id: lead.id, person: lead }),
-    ...extra,
-  ].filter(Boolean)
+  const diners = [lead && { name: fullName(lead), person_id: lead.id, person: lead }, ...extra].filter(Boolean)
   const name = diners[0]?.name || ''
-  const people = uniq([lead, guest?.id && guest, ...extra.map(d => d.person)])
+  const people = uniq([lead, ...extra.map(d => d.person)])
   const allergens = [...new Set(people.flatMap(p => p.allergens || []))]
-  const b = { kind: 'reservation', date, time, party, room, tables, people }
-  const issues = bookingIssues(b, day, ctx)
+  const issues = bookingIssues({ kind: 'reservation', date, time, party, room, tables, people }, day, ctx)
   const { needsPin, approve, sheet } = useApproval(ctx, issues)
 
-  const pickLead = p => { setLead(p); if (p) { setPhone(ph => ph || p.phone || ''); setEmail(em => em || p.email || '') } }
-  const canNext = step === 1 ? party >= 1 : step === 2 ? !!time : step === 3 ? !!room : true
+  const pickLead = p => { setLead(p); setErr(''); if (p) { setPhone(ph => ph || p.phone || ''); setEmail(em => em || p.email || '') } }
   const slotList = slots(date, meal, settings)
   const booked = new Set(day.reservations.filter(r => !['cancelled', 'no_show'].includes(r.status)).map(r => r.time.slice(0, 5)))
 
+  function missing() {
+    if (!name) return [0, 'Search for who the reservation is for.']
+    if (!time) return [2, 'Pick a time.']
+    if (!room) return [3, 'Pick a room.']
+    return null
+  }
   async function confirm(approvedBy) {
-    if (!name) { setErr(type === 'guest' && lead ? 'Add the guest’s name.' : 'Add a name in the search at the top.'); return }
     setBusy(true); setErr('')
     try {
       const saved = await saveBooking(act, {
         kind: 'reservation', service_date: date, time, meal: mealFor(time, settings), party_size: party, room: room || null, tables,
-        booking_type: type, account_id: lead?.id || null, name, phone: phone || null, email: email || null, notes,
+        booking_type: T.type, account_id: lead?.id || null, name, phone: phone || null, email: email || null, notes,
         status: 'reserved', created_by: user, ...(approvedBy ? { approved_by: approvedBy } : {}),
       }, diners)
       onSaved(saved)
     } catch (e) { setErr(e.message); setBusy(false) }
   }
+  function tryConfirm() {
+    const m = missing()
+    if (m) { if (m[0]) setSec(m[0]); setErr(m[1]); return }
+    approve(confirm)
+  }
   async function toTeresa() {
-    if (!name) { setErr('Add a name first.'); return }
+    if (!name) { setErr('Search for who the reservation is for first.'); return }
     setBusy(true); setErr('')
     try { await sendEventRequest({ name, party, date, time: time ? fmtTime(time) : '', room: rooms.find(r => r.key === room)?.name || '', phone, email, notes, from: user }); setSent(true) } catch (e) { setErr(e.message) }
     setBusy(false)
   }
 
   if (sent) return (
-    <Sheet title="Sent to Teresa" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>Done</button>}>
+    <Sheet title="Sent to Teresa" onClose={onClose} footer={<button className="btn big primary" style={{ flex: 1 }} onClick={onClose}>Done</button>}>
       <p>The request for {name} ({party} guests, {fmtDate(date)}{time ? ` at ${fmtTime(time)}` : ''}) is in Teresa's inbox.</p>
     </Sheet>
   )
 
-  const stepIssues = issues.filter(i => i.step === step)
+  const secIssues = issues.filter(i => i.step === sec)
   const roomObj = rooms.find(r => r.key === room)
   const mapCtx = { reservations: day.reservations, tableState: day.tableState, meal: mealFor(time || '18:00', settings), date, settings }
 
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="sheet wizard" role="dialog" aria-label="New reservation">
+      <div className="sheet wizard" role="dialog" aria-label="New Reservation">
         <div className="wizhd">
-          <div className="row"><h2>New reservation</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
-          <div className="wizsteps">
-            {STEPS.map((s, i) => (
-              <button key={s} className={'wizstep' + (i + 1 < step ? ' done' : i + 1 === step ? ' on' : '')} onClick={() => i + 1 < step && setStep(i + 1)} disabled={i + 1 >= step} aria-current={i + 1 === step ? 'step' : undefined}>
-                <i /><span>{s}</span>
-              </button>
-            ))}
-          </div>
+          <div className="row"><h2>New Reservation</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
         </div>
 
         <div className="wizsearch">
-          <div className="seg light small" role="group" aria-label="Booking for">
-            {TYPES.map(t => <button key={t.value} className={type === t.value ? 'on' : ''} onClick={() => { setType(t.value); setLead(null); setGuest(null) }}>{t.label}</button>)}
+          <div className="searchtabs" role="tablist" aria-label="Search in">
+            {SEARCH_TABS.map(t => (
+              <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''}
+                onClick={() => { if (tab !== t.key) { setTab(t.key); setLead(null) } }}>{t.label}</button>
+            ))}
           </div>
-          {lead ? <Chosen p={lead} onClear={() => setLead(null)} />
-            : <GuestSearch members={type === 'member' || type === 'guest'} placeholder={type === 'guest' ? 'Search for the hosting member' : type === 'member' ? 'Search member directory' : 'Search all guests'} newStatus={type === 'member' || type === 'guest' ? null : type} onPick={pickLead} />}
-          {type === 'guest' && lead && (guest ? <Chosen p={guest.id ? guest : { first_name: guest.name, last_name: '' }} label="Guest" onClear={() => setGuest(null)} />
-            : <GuestSearch placeholder="Guest's name" allowTyped newStatus="guest" sponsor={lead} onPick={setGuest} />)}
+          {lead ? <Chosen big p={lead} onClear={() => setLead(null)} />
+            : <GuestSearch key={tab} big search={T.search} placeholder={T.placeholder} newStatus={T.add || null} onPick={pickLead} autoFocus />}
+        </div>
+
+        <div className="secbar" role="tablist" aria-label="Sections" style={{ '--i': sec - 1 }}>
+          {SECTIONS.map((s, i) => (
+            <button key={s} role="tab" aria-selected={sec === i + 1} className={sec === i + 1 ? 'on' : ''} onClick={() => { setSec(i + 1); setErr('') }}>{s}</button>
+          ))}
+          <i className="slider" />
         </div>
 
         <div className="sheetbody wizbody">
-          {step === 1 && (
+          {sec === 1 && (
             <div className="wizcenter">
               <h3>How many guests?</h3>
               <div className="bigstep">
@@ -195,14 +207,13 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
                 <button onClick={() => setParty(Math.min(60, party + 1))} aria-label="More">+</button>
               </div>
               <div className="note">guests</div>
-              {stepIssues.length > 0 && <div className="brassbox" style={{ textAlign: 'center' }}>{stepIssues.map(i => <div key={i.text}>{i.text}</div>)}
+              {secIssues.length > 0 && <div className="brassbox" style={{ textAlign: 'center' }}>{secIssues.map(i => <div key={i.text}>{i.text}</div>)}
                 <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}><button className="btn" disabled={busy} onClick={toTeresa}>Send to Teresa as event</button></div></div>}
             </div>
           )}
 
-          {step === 2 && (
+          {sec === 2 && (
             <div className="stack">
-              <h3 className="wiztitle">Select date and time</h3>
               <div className="datenav">
                 <button onClick={() => { setDate(addDays(date, -1)); setTime('') }} aria-label="Previous day" disabled={date <= today()}>‹</button>
                 <button className="mid" onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.click()}>
@@ -224,13 +235,12 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
                 <label className="row" style={{ gap: 6 }}><span className="note">Exact time</span>
                   <input className="in" style={{ width: 130 }} type="time" step="60" value={time} onChange={e => { setTime(e.target.value); if (e.target.value) setMeal(mealFor(e.target.value, settings)) }} /></label>
               </div>
-              <Issues list={stepIssues} />
+              <Issues list={secIssues} />
             </div>
           )}
 
-          {step === 3 && (
+          {sec === 3 && (
             <div className="stack">
-              <h3 className="wiztitle">Choose a room and table</h3>
               <div className="roomchips">
                 {rooms.map(r => {
                   const st = day.roomStates[r.key]
@@ -247,24 +257,23 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
               {roomObj && <div className={tables.length ? 'okbox' : 'note'} style={{ textAlign: 'center' }}>
                 {tables.length ? `Table ${tables.join(' + ')} · ${roomObj.name} · ${tables.reduce((a, t) => a + (roomObj.tables.find(x => x.id === t)?.seats || 0), 0)} seats` : `${roomObj.name}, table assigned at seating`}
               </div>}
-              <Issues list={stepIssues} />
+              <Issues list={secIssues} />
             </div>
           )}
 
-          {step === 4 && (
+          {sec === 4 && (
             <div className="stack">
-              <h3 className="wiztitle">Notes and confirmation</h3>
               <div className="summary">
                 {[
                   ['Name', name || 'Not chosen yet'],
                   ['Party', `${party} guest${party === 1 ? '' : 's'}`],
-                  ['Time', `${fmtTime(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}`],
+                  ['Time', time ? `${fmtTime(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : 'Not chosen yet'],
                   ['Date', fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })],
-                  ['Table', tables.length ? `Table ${tables.join(' + ')} · ${roomObj?.name}` : roomObj ? `${roomObj.name}, table at seating` : 'Not assigned'],
+                  ['Table', tables.length ? `Table ${tables.join(' + ')} · ${roomObj?.name}` : roomObj ? `${roomObj.name}, table at seating` : 'Not chosen yet'],
                 ].map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}
               </div>
               {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
-              <DinerList diners={diners} party={party} lockFirst onRemove={i => setExtra(extra.filter((_, j) => j !== i - 1))} onAdd={d => setExtra([...extra, d])} />
+              {diners.length > 0 && <DinerList diners={diners} party={party} lockFirst onRemove={i => setExtra(extra.filter((_, j) => j !== i - 1))} onAdd={d => setExtra([...extra, d])} />}
               <div className="grid2">
                 <Field label="Phone"><input className="in" type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
                 <Field label="Email"><input className="in" type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>
@@ -277,17 +286,34 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
 
         <div className="sheetft wizft">
           {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
-          {step > 1 ? <button className="btn big" style={{ flex: 1 }} onClick={() => setStep(step - 1)}>‹ Back</button> : <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>}
-          {step < 4
-            ? <button className="btn big primary" style={{ flex: 2 }} disabled={!canNext} onClick={() => setStep(step + 1)}>Next ›</button>
+          <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+          {sec < 4
+            ? <button className="btn big primary" style={{ flex: 2 }} onClick={() => { setSec(sec + 1); setErr('') }}>Next ›</button>
             : <>
               {issues.some(i => i.key === 'big') && <button className="btn big" disabled={busy} onClick={toTeresa}>Send to Teresa</button>}
-              <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={() => approve(confirm)}>{needsPin ? 'Manager approval' : 'Confirm reservation'}</button>
+              <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={tryConfirm}>{needsPin ? 'Manager approval' : 'Confirm reservation'}</button>
             </>}
         </div>
       </div>
       {sheet}
     </div>
+  )
+}
+
+// "+ Add": a quick choice before the full form.
+export function AddChooser({ ctx, onPick, onClose }) {
+  const isToday = ctx.date === today()
+  const opts = [
+    can(ctx.role, 'book') && { key: 'wizard', label: 'Reservation' },
+    isToday && { key: 'walkin', label: 'Walk-in' },
+    isToday && { key: 'waitlist', label: 'Wait list' },
+  ].filter(Boolean)
+  return (
+    <Sheet title="Add" onClose={onClose}>
+      <div className="choices">
+        {opts.map(o => <button key={o.key} className="choice" onClick={() => onPick(o.key)}>{o.label}</button>)}
+      </div>
+    </Sheet>
   )
 }
 
@@ -456,9 +482,9 @@ export function WalkinSheet({ ctx, act, preset = {}, onClose, onSaved }) {
 
 /* ─────────────────────────── Shared pieces ─────────────────────────── */
 
-export function Chosen({ p, onClear, label }) {
+export function Chosen({ p, onClear, label, big }) {
   return (
-    <div className="chosen">
+    <div className={'chosen' + (big ? ' big' : '')}>
       <div style={{ minWidth: 0 }}>
         <div className="nm">{label ? `${label}: ` : ''}{p.last_name ? lastFirst(fullName(p)) : p.first_name}</div>
         <div className="note">{[p.membership_type || STATUS_NOTE[p.status], p.member_number && `Member #${p.member_number}`].filter(Boolean).join(' · ')}</div>
@@ -470,10 +496,10 @@ export function Chosen({ p, onClear, label }) {
 }
 
 // Directory search with v10's "Add new guest" when nothing matches.
-export function GuestSearch({ members, placeholder, onPick, allowTyped, newStatus, sponsor, autoFocus, value, onType }) {
+export function GuestSearch({ members, search, big, placeholder, onPick, allowTyped, newStatus, sponsor, autoFocus, value, onType }) {
   const [adding, setAdding] = useState(null)
   if (adding) return <NewGuest initialName={adding} status={newStatus || 'guest'} sponsor={sponsor} onCancel={() => setAdding(null)} onDone={p => { setAdding(null); onPick(p) }} />
-  return <PersonPicker members={members} placeholder={placeholder} autoFocus={autoFocus} value={value} onType={onType}
+  return <PersonPicker members={members} search={search} big={big} placeholder={placeholder} autoFocus={autoFocus} value={value} onType={onType}
     allowNew={allowTyped} onPick={onPick} onAddNew={newStatus !== null ? q => setAdding(q) : undefined} />
 }
 

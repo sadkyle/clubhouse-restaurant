@@ -4,7 +4,8 @@ import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
 import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
 import { fullName, expectedEnd } from './lib/rules.js'
 import { partyPeople } from './Host.jsx'
-import { DinerList, lastFirst } from './Booking.jsx'
+import { DinerList } from './Booking.jsx'
+import { lastFirst } from './lib/names.js'
 import { res, must } from './lib/supabase.js'
 
 const seen = new Set()

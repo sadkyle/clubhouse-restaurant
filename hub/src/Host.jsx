@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
+import { lastFirst } from './lib/names.js'
 
 
 // v10 list categories.
@@ -11,7 +12,7 @@ const GROUPS = [
   { key: 'gone', label: 'Cancelled / No show', st: ['cancelled', 'no_show'], open: false, accent: '#9A8878' },
 ]
 
-const lf = n => { const p = String(n || '').trim().split(/\s+/); return p.length >= 2 ? `${p[p.length - 1]}, ${p.slice(0, -1).join(' ')}` : (n || '—') }
+const lf = n => lastFirst(n) || '—'
 const srvShort = s => { const p = (s?.name || '').trim().split(/\s+/); return p.length >= 2 ? `${p[0]} ${p[1][0]}.` : p[0] }
 
 // People attached to a reservation (diners plus the account holder).
@@ -75,11 +76,11 @@ export function ResPill({ r, diners, people, rooms, serverOf, date, tableState, 
   )
 }
 
-export function ResList({ reservations, onWaitList, ...p }) {
+export function ResList({ reservations, onAdd, ...p }) {
   const [open, setOpen] = useState(() => Object.fromEntries(GROUPS.map(g => [g.key, g.open])))
   return (
     <div className="listscroll">
-      {onWaitList && <button className="addwait" onClick={onWaitList}>Add to wait list</button>}
+      {onAdd && <button className="addwait" onClick={onAdd}>+ Add</button>}
       {GROUPS.map(g => {
         const list = reservations.filter(r => g.st.includes(r.status)).sort((a, b) => a.time.localeCompare(b.time))
         if (!list.length && !g.always) return null

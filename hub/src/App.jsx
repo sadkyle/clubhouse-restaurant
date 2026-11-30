@@ -6,7 +6,7 @@ import { ROLES, can, tableStatus } from './lib/service.js'
 import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
-import { NewReservationWizard, ResForm, WaitlistSheet, WalkinSheet } from './Booking.jsx'
+import { NewReservationWizard, ResForm, WaitlistSheet, WalkinSheet, AddChooser } from './Booking.jsx'
 import { ReservationSheet, TableQuickSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
@@ -63,7 +63,18 @@ export default function App() {
   const close = () => setSheet(null)
   const openRes = (r, extra = {}) => open({ kind: 'res', id: r.id, ...extra })
   const sheetRes = sheet?.kind === 'res' && day.reservations.find(r => r.id === sheet.id)
-  const newRes = () => open({ kind: 'wizard' })
+  const serviceBar = () => (
+    <div className="servicebar hide-sm">
+      <div className="datenav">
+        <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
+        <button className="mid" onClick={pickDate}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
+        <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
+      </div>
+      <div className="seg light" role="group" aria-label="Service">
+        {['lunch', 'dinner'].map(m => <button key={m} className={meal === m ? 'on' : ''} onClick={() => setMeal(m)}>{m === 'lunch' ? 'Lunch' : 'Dinner'}</button>)}
+      </div>
+    </div>
+  )
 
   // v10 table tap: closed → reopen sheet, sat → quick sheet, reserved → reservation, open → book it.
   const onTable = (t, s) => {
@@ -86,7 +97,6 @@ export default function App() {
   const pillProps = { diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
   const tableOf = (rk, tid) => rooms.find(r => r.key === rk)?.tables.find(t => t.id === tid)
 
-  const dateLabel = date === today() ? 'Today' : fmtDate(date)
   const pickDate = () => dateInput.current?.showPicker?.() ?? dateInput.current?.click()
   const listCol = (
     <section className="listcol">
@@ -95,14 +105,15 @@ export default function App() {
         <div className="row nowrap" style={{ gap: 6 }}>
           <button className="btn sm" onClick={() => open({ kind: 'notes' })}>Day notes{day.notes.length ? ` (${day.notes.length})` : ''}</button>
           <button className="btn sm hide-sm" onClick={() => window.print()}>Print</button>
-          {date === today() && <button className="btn sm" onClick={() => open({ kind: 'walkin', preset: {} })}>Walk-in</button>}
         </div>
       </div>
-      <ResList reservations={mealRes} onWaitList={date === today() ? () => open({ kind: 'waitlist' }) : null} {...pillProps} />
+      {view === 'list' && serviceBar()}
+      <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} />
     </section>
   )
   const floorCol = room && (
     <section className="floorcol">
+      {serviceBar()}
       <div className="roomtabs" role="tablist">
         {rooms.map(r => (
           <button key={r.key} role="tab" aria-selected={r.key === room.key} className={'roomtab' + (r.key === room.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}>
@@ -124,15 +135,7 @@ export default function App() {
       <header className="hdr">
         <span className="brand">Clubhouse</span>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
-        <div className="datenav hdrdate hide-sm">
-          <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
-          <button className="mid" onClick={pickDate}><b>{dateLabel}</b></button>
-          <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
-        </div>
         <input ref={dateInput} type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
-        <div className="seg hide-sm" role="group" aria-label="Service">
-          {['lunch', 'dinner'].map(m => <button key={m} className={meal === m ? 'on' : ''} onClick={() => setMeal(m)}>{m === 'lunch' ? 'Lunch' : 'Dinner'}</button>)}
-        </div>
         <select className="hbtn hide-sm" value={page === 'host' ? view : ''} aria-label="View" onChange={e => { setView(e.target.value); setPage('host') }}>
           {page !== 'host' && <option value="" disabled>View…</option>}
           {VIEWS.map(v => <option key={v.key} value={v.key} style={{ color: '#1C1008' }}>{v.label}</option>)}
@@ -149,7 +152,6 @@ export default function App() {
         </label>
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
         <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Day notes">Notes{day.notes.length ? <i className="hdot" /> : null}</button>
-        {can(role, 'book') && <button className="newbtn" onClick={newRes}><span className="hide-sm">+ New reservation</span><span className="show-sm">+ New</span></button>}
         <button className="hbtn icon show-sm" onClick={() => setMenu(true)} aria-label="More">⋯</button>
       </header>
       <div className="mobdate show-flex-sm">
@@ -175,7 +177,7 @@ export default function App() {
       {page === 'settings' && <SettingsPage ctx={ctx} act={act} onClose={() => setPage('host')} />}
       {page === 'directory' && <DirectoryPage ctx={ctx} onClose={() => setPage('host')} />}
       {page === 'host' && (showView === 'kitchen' || showView === 'somm') && (
-        <div className="body">{showView === 'kitchen' ? <KitchenView ctx={ctx} act={act} onOpen={openRes} /> : <SommView ctx={ctx} act={act} onOpen={openRes} />}</div>
+        <div className="body col">{serviceBar()}{showView === 'kitchen' ? <KitchenView ctx={ctx} act={act} onOpen={openRes} /> : <SommView ctx={ctx} act={act} onOpen={openRes} />}</div>
       )}
       {page === 'host' && ['split', 'list', 'floor'].includes(showView) && (
         <div className={`body v-${showView} m-${mtab}`}>
@@ -193,6 +195,7 @@ export default function App() {
         </nav>
       )}
 
+      {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: {} } : { kind: k })} />}
       {sheet?.kind === 'wizard' && <NewReservationWizard ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}

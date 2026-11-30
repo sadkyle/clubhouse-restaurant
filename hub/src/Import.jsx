@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Field, Sheet } from './ui.jsx'
 import { res, must } from './lib/supabase.js'
+import { splitSuffix } from './lib/names.js'
 
 const FIELDS = [
   { key: 'member_number', label: 'Member number', match: /^(member\s*(#|no|num|number|id)|mbr\s*(#|no)|account\s*(#|no|number)|id)$/i, need: true },
@@ -46,9 +47,10 @@ function rowToPerson(r, map) {
   if ((!first || !last) && map.full_name) {
     const full = get('full_name')
     if (full.includes(',')) { const [l, f] = full.split(','); last = last || l.trim(); first = first || f.trim() }
-    else { const parts = full.split(/\s+/); last = last || parts.pop() || ''; first = first || parts.join(' ') }
+    else { const parts = full.split(/\s+/); const suf = parts.length > 2 && /^(jr|sr|ii|iii|iv|v)\.?$/i.test(parts[parts.length - 1]) ? ' ' + parts.pop() : ''; last = last || (parts.pop() || '') + suf; first = first || parts.join(' ') }
   }
-  const p = { member_number: get('member_number'), first_name: first, last_name: last, last_import_at: new Date().toISOString() }
+  const nm = splitSuffix(first, last)
+  const p = { member_number: get('member_number'), first_name: nm.first, last_name: nm.last, last_import_at: new Date().toISOString() }
   if (map.email) p.email = get('email') || null
   if (map.phone) p.phone = get('phone') || null
   if (map.membership_type) p.membership_type = get('membership_type') || null

@@ -5,20 +5,20 @@ import { fullName } from './lib/rules.js'
 export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account' }
 
 // Search the guest book. allowNew offers the typed name as-is; onAddNew offers v10's "Add new guest" form.
-export function PersonPicker({ onPick, members, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType }) {
+export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType }) {
   const [q, setQ] = useState(value || '')
   const [hits, setHits] = useState([])
   const [open, setOpen] = useState(false)
   useEffect(() => {
     let live = true
-    const t = setTimeout(() => searchPeople(q, { members }).then(h => live && setHits(h)).catch(() => live && setHits([])), 180)
+    const t = setTimeout(() => searchPeople(q, { members, ...search }).then(h => live && setHits(h)).catch(() => live && setHits([])), 180)
     return () => { live = false; clearTimeout(t) }
-  }, [q, members])
+  }, [q, members, search?.status, search?.notStatus])
   const pick = p => { onPick(p); setQ(''); setHits([]); setOpen(false) }
   const typed = q.trim()
   return (
     <div className="picker">
-      <input className="in" value={q} onChange={e => { setQ(e.target.value); setOpen(true); onType?.(e.target.value) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 200)}
+      <input className={'in' + (big ? ' bigsearch' : '')} value={q} onChange={e => { setQ(e.target.value); setOpen(true); onType?.(e.target.value) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 200)}
         placeholder={placeholder} autoFocus={autoFocus} aria-label={placeholder} />
       {open && typed.length >= 2 && (
         <div className="results">
