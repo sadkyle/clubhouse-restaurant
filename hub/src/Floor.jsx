@@ -54,7 +54,6 @@ function Table({ t, types, s, hl, onClick }) {
   // Name tag under the table when it's reserved or sat, in T's guest box style.
   const tag = s?.res && (st === 'sat' || st === 'reserved') ? s.res.name.split(' ').slice(-1)[0] : ''
   const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 13
-  const tagFlags = s?.ts?.flags || {}
   return (
     <g className={'item table' + (svc ? ' svc' : '') + (onClick ? ' live' : '')} onClick={onClick}
       role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
@@ -80,7 +79,6 @@ function Table({ t, types, s, hl, onClick }) {
           <text className="gbt" textAnchor="middle" fontSize="9.5">{tag}</text>
         </g>
       )}
-      {(tagFlags.bread || tagFlags.wine || tagFlags.touch) && <circle className="flagdot" cx={t.x + minD * 0.4} cy={t.y - minD * 0.4} r="5" />}
     </g>
   )
 }

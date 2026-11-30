@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDay, actions } from './lib/store.js'
 import { roomState } from './lib/floor.js'
-import { today, addDays, fmtDate, fmtTime, closedReason, currentMeal, setClock24 } from './lib/time.js'
+import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
 import { ROLES, can, tableStatus } from './lib/service.js'
 import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
 import { BookingModal } from './BookingModal.jsx'
-import { ReservationSheet, TableQuickSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
+import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { DirectoryPage } from './Directory.jsx'
@@ -37,8 +37,7 @@ export default function App() {
   const dateInput = useRef(null)
   const [listW, setListW] = useLocal('hub.listW', 400)
   const [listOpen, setListOpen] = useLocal('hub.listOpen', true)
-  const [hdrH, setHdrH] = useLocal('hub.hdrH', 52)
-  const [hdrOpen, setHdrOpen] = useLocal('hub.hdrOpen', true)
+  const [panelId, setPanelId] = useState(null)
 
   // Roll the service date over at midnight when it was showing today.
   const lastToday = useRef(today())
@@ -56,7 +55,7 @@ export default function App() {
   const act = useMemo(() => actions(day.reload), [day.reload])
   const settings = day.settings || {}
   setClock24(settings.clock24)
-  const meal = mealPick || (day.settings ? (date === today() ? currentMeal(settings) : 'dinner') : 'dinner')
+  const meal = mealPick || (day.settings && !slots(date, 'dinner', settings).length && slots(date, 'lunch', settings).length ? 'lunch' : 'dinner')
   const rooms = day.floor?.rooms || []
   const roomStates = useMemo(() => Object.fromEntries(rooms.map(r => [r.key, roomState(r, { events: day.events, roomDays: day.roomDays, settings })])), [rooms, day.events, day.roomDays, settings])
   useEffect(() => { if (!roomKey && rooms.length) setRoomKey((rooms.find(r => roomStates[r.key]?.open) || rooms[0]).key) }, [rooms, roomStates, roomKey])
@@ -82,6 +81,8 @@ export default function App() {
   const close = () => setSheet(null)
   const openRes = (r, extra = {}) => open({ kind: 'res', id: r.id, ...extra })
   const sheetRes = sheet?.kind === 'res' && day.reservations.find(r => r.id === sheet.id)
+  const panelRes = panelId && day.reservations.find(r => r.id === panelId)
+  const wide = () => typeof window !== 'undefined' && window.innerWidth > 760 && showView === 'split'
   const serviceBar = () => (
     <div className="servicebar hide-sm">
       <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
@@ -100,18 +101,19 @@ export default function App() {
   const onTable = (t, s) => {
     const rm = room
     if (s.status === 'blocked' || s.status === 'dirty') return open({ kind: 'tstate', room: rm.key, table: t.id })
-    if (s.status === 'sat') return open({ kind: 'quick', room: rm.key, table: t.id })
-    if (s.status === 'reserved' && s.res) return openRes(s.res)
+    if ((s.status === 'sat' || s.status === 'reserved') && s.res) {
+      if (wide()) { setPanelId(s.res.id); setListOpen(true); return }
+      return openRes(s.res)
+    }
     if (can(role, 'book')) return open({ kind: 'form', initial: { room: rm.key, tables: [t.id], service_date: date }, fromTable: { room: rm.key, table: t.id } })
     if (date === today()) open({ kind: 'walkin', preset: { room: rm.key, tables: [t.id] } })
   }
   const onQuick = async (r, a) => {
     if (a === 'reserve') return act.setStatus(r.id, 'reserved')
     if (a === 'seat') return openRes(r, { seat: true })
-    if (a === 'bread') return act.clearTables(r.service_date, r.meal, r.room, r.tables, ['bread'])
     if (a === 'finish') {
       await act.setStatus(r.id, 'finished', { finished_at: new Date().toISOString() })
-      if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty', flags: { bread: false, wine: false, touch: false } })
+      if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty' })
     }
   }
   const pillProps = { role,  diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
@@ -123,11 +125,14 @@ export default function App() {
       <div className="listhd">
         <div><h3>{meal === 'lunch' ? 'Lunch' : 'Dinner'} service</h3><div className="note">{active} active</div></div>
         <div className="row nowrap" style={{ gap: 6 }}>
+          {view === 'split' && <button className="btn sm hide-sm" onClick={() => setListOpen(false)} aria-label="Hide reservation list">‹</button>}
           <button className="btn sm hide-sm" onClick={() => window.print()}>Print</button>
         </div>
       </div>
       {view === 'list' && serviceBar()}
-      <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} />
+      {panelRes
+        ? <ReservationSheet inline key={panelRes.id} r={panelRes} ctx={ctx} act={act} onClose={() => setPanelId(null)} onEdit={r => open({ kind: 'form', initial: r })} />
+        : <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} />}
     </section>
   )
   const floorCol = room && (
@@ -141,7 +146,7 @@ export default function App() {
         ))}
       </div>
       <div className="floorwrap">
-        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={sheetRes?.room === room.key ? sheetRes.tables : []} />
+        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes)?.room === room.key ? (sheetRes || panelRes).tables : []} />
         {!roomStates[room.key]?.open && <div className="closedmsg">{room.name} closed · {roomStates[room.key].reason}</div>}
       </div>
       <div className="floorbar"><Legend /><span style={{ marginLeft: 'auto' }}>{live.length} parties · {covers} covers</span></div>
@@ -150,8 +155,8 @@ export default function App() {
 
   const showView = page === 'host' ? view : null
   return (
-    <div className="app" style={{ '--hdr': (hdrOpen ? hdrH : 0) + 'px', '--listw': listW + 'px' }}>
-      {hdrOpen && <header className="hdr">
+    <div className="app" style={{ '--listw': listW + 'px' }}>
+      <header className="hdr">
         <span className="brand">Clubhouse</span>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
         <input ref={dateInput} type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
@@ -172,10 +177,7 @@ export default function App() {
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
         <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Notes">Notes{day.notes.length ? <i className="hdot green" /> : null}</button>
         <button className="hbtn icon show-sm" onClick={() => setMenu(true)} aria-label="More">⋯</button>
-      </header>}
-      <Grip dir="row" className={'hdrgrip hide-sm' + (hdrOpen ? '' : ' shut')} value={hdrH} min={40} max={76}
-        onChange={v => { setHdrH(v); if (!hdrOpen) setHdrOpen(true) }} onCollapse={() => { setHdrH(52); setHdrOpen(false) }} collapseBelow={30}
-        button={<button className="gripbtn" onClick={() => setHdrOpen(!hdrOpen)} aria-label={hdrOpen ? 'Hide header' : 'Show header'}>{hdrOpen ? '▴' : '▾'}</button>} />
+      </header>
       <div className="mobdate show-flex-sm">
         <div className="datenav">
           <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
@@ -204,9 +206,8 @@ export default function App() {
       {page === 'host' && ['split', 'list', 'floor'].includes(showView) && (
         <div className={`body v-${showView} m-${mtab}` + (listOpen ? '' : ' listshut')}>
           {listCol}
-          {showView === 'split' && <Grip dir="col" className={'splitter hide-sm' + (listOpen ? '' : ' shut')} value={listW} min={260} max={720}
-            onChange={v => { setListW(v); if (!listOpen) setListOpen(true) }} onCollapse={() => setListOpen(false)} collapseBelow={180}
-            button={<button className="gripbtn" onClick={() => setListOpen(!listOpen)} aria-label={listOpen ? 'Hide reservation list' : 'Show reservation list'}>{listOpen ? '‹' : '›'}</button>} />}
+          {showView === 'split' && <Grip className={'splitter hide-sm' + (listOpen ? '' : ' shut')} value={listW} min={300} max={720} disabled={!listOpen}
+            onChange={setListW} button={!listOpen && <button className="gripbtn" onClick={() => setListOpen(true)} aria-label="Show reservation list">›</button>} />}
           {floorCol}
           <PrintSheet date={date} meal={meal} list={live} rooms={rooms} serverOf={serverOf} />
         </div>
@@ -220,7 +221,7 @@ export default function App() {
         </nav>
       )}
 
-      {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: {} } : { kind: k })} />}
+      {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: { room: room?.key } } : { kind: k })} />}
       {sheet?.kind === 'wizard' && <BookingModal mode="reservation" ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}
@@ -228,12 +229,6 @@ export default function App() {
       {sheet?.kind === 'waitlist' && <BookingModal mode="waitlist" ctx={ctx} act={act} onClose={close} onSaved={close} />}
       {sheet?.kind === 'walkin' && <BookingModal mode="walkin" ctx={ctx} act={act} preset={sheet.preset} onClose={close} onSaved={close} />}
       {sheetRes && <ReservationSheet key={sheetRes.id} r={sheetRes} ctx={ctx} act={act} startSeat={sheet.seat} onClose={close} onEdit={r => open({ kind: 'form', initial: r })} />}
-      {sheet?.kind === 'quick' && (() => {
-        const rm = rooms.find(r => r.key === sheet.room), t = tableOf(sheet.room, sheet.table)
-        const s = tableStatus(rm.key, t.id, { ...ctx, roomOpen: true })
-        if (s.status !== 'sat') return null
-        return <TableQuickSheet room={rm} table={t} s={s} ctx={ctx} act={act} onClose={close} onOpenRes={r => openRes(r)} />
-      })()}
       {sheet?.kind === 'tstate' && (() => {
         const rm = rooms.find(r => r.key === sheet.room), t = tableOf(sheet.room, sheet.table)
         const s = tableStatus(rm.key, t.id, { ...ctx, roomOpen: roomStates[rm.key]?.open })
@@ -284,27 +279,19 @@ function PrintSheet({ date, meal, list, rooms, serverOf }) {
   )
 }
 
-// Drag handle for the header height (row) or the list width (col). Dragging past collapseBelow collapses.
-function Grip({ dir, className, value, min, max, onChange, onCollapse, collapseBelow, button }) {
+// Drag handle for the list width. It stops at the smallest width and never closes the list.
+function Grip({ className, value, min, max, onChange, button, disabled }) {
   const start = useRef(null)
   const down = e => {
-    if (e.target.closest('.gripbtn')) return
-    start.current = { p: dir === 'row' ? e.clientY : e.clientX, v: value }
+    if (disabled || e.target.closest('.gripbtn')) return
+    start.current = { p: e.clientX, v: value }
     e.currentTarget.setPointerCapture?.(e.pointerId)
     document.body.classList.add('dragging')
   }
   const move = e => {
     if (!start.current) return
-    const raw = start.current.v + ((dir === 'row' ? e.clientY : e.clientX) - start.current.p)
-    if (raw < collapseBelow) return
-    onChange(Math.max(min, Math.min(max, Math.round(raw))))
+    onChange(Math.max(min, Math.min(max, Math.round(start.current.v + e.clientX - start.current.p))))
   }
-  const up = e => {
-    if (!start.current) return
-    const raw = start.current.v + ((dir === 'row' ? e.clientY : e.clientX) - start.current.p)
-    start.current = null
-    document.body.classList.remove('dragging')
-    if (raw < collapseBelow) onCollapse()
-  }
-  return <div className={className} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="separator" aria-orientation={dir === 'row' ? 'horizontal' : 'vertical'}>{button}</div>
+  const up = () => { start.current = null; document.body.classList.remove('dragging') }
+  return <div className={className} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="separator" aria-orientation="vertical">{button}</div>
 }

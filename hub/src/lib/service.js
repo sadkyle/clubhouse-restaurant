@@ -22,9 +22,6 @@ export const VIEWS = [
 export const STATUS_LABEL = { open: 'Open', reserved: 'Reserved', sat: 'Sat', dirty: 'Dirty', blocked: 'Blocked', partial: 'Partially sat', seated: 'Seated', finished: 'Finished', cancelled: 'Cancelled', no_show: 'No show', waitlist: 'Waitlist' }
 
 export const FLAGS = {
-  bread: { label: 'Bread and amuse', who: 'kitchen' },
-  wine: { label: 'Wine service requested', who: 'somm' },
-  touch: { label: 'Table touch requested', who: 'somm' },
 }
 
 // What a table shows on the floor for a service.

@@ -1,25 +1,28 @@
 // One modal frame for new reservations, walk-ins and the wait list:
 // centered title, search tabs, a section bar whose labels become the confirmed choices, Cancel / Next.
 import { useEffect, useRef, useState } from 'react'
-import { Sheet, Field, PinSheet } from './ui.jsx'
+import { Sheet, Field, PinSheet, Stepper, useDragBox } from './ui.jsx'
 import { FloorMap } from './Floor.jsx'
-import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch, DinerList } from './Booking.jsx'
+import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch } from './Booking.jsx'
+import { PersonPicker } from './People.jsx'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, nowMin, fromMin, toMin, today, addDays, isClock24 } from './lib/time.js'
 import { fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
 import { can, tableStatus } from './lib/service.js'
 import { lastFirst } from './lib/names.js'
 
 const MODES = {
-  reservation: { title: 'New Reservation', sections: ['Party', 'Time', 'Table', 'Occasion', 'Review'], cta: 'Confirm reservation' },
-  walkin: { title: 'Walk-in', sections: ['Party', 'Table', 'Occasion', 'Review'], cta: 'Seat now' },
-  waitlist: { title: 'Wait List', sections: ['Party', 'Room', 'Review'], cta: 'Add to wait list' },
+  reservation: { title: 'New Reservation', noun: 'Reservation', sections: ['Party', 'Time', 'Table', 'Occasion', 'Review'], cta: 'Confirm reservation' },
+  walkin: { title: 'Walk-in', noun: 'Walk-in', sections: ['Party', 'Table', 'Review'], cta: 'Seat now' },
+  waitlist: { title: 'Wait List', noun: 'Wait List', sections: ['Party', 'Room', 'Review'], cta: 'Add to wait list' },
 }
 const SEARCH_TABS = [
   { key: 'member', label: 'Member', placeholder: 'Search member directory', search: { status: 'member' }, type: 'member' },
   { key: 'reciprocal', label: 'Reciprocal', placeholder: 'Search reciprocal guests', search: { status: 'reciprocal' }, type: 'reciprocal', add: 'reciprocal' },
   { key: 'guestbook', label: 'Guest Book', placeholder: 'Search the guest book', search: { notStatus: 'member' }, type: 'unaffiliated', add: 'guest' },
 ]
-const startTime = (date, meal, settings) => slots(date, meal, settings)[0] || '18:00'
+const startTime = () => '18:00'
+const half = n => Math.max(1, Math.floor(n / 2))
+const tabTitle = (t, M) => (t.key === 'guestbook' ? 'Guest Book' : `${t.label} ${M.noun}`)
 const uniq = list => [...new Map(list.filter(Boolean).map(p => [p.id, p])).values()]
 const NEAR = 120 // minutes either side of a booking time that count as "taken" on the map
 
@@ -38,7 +41,13 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [time, setTime] = useState(isRes ? '' : fromMin(Math.floor(nowMin() / 5) * 5))
   const [room, setRoom] = useState(preset.room || '')
   const [tables, setTables] = useState(preset.tables || [])
-  const [occasion, setOccasion] = useState('')
+  const [occs, setOccs] = useState([])
+  const occasion = occs.join(',')
+  const [slots2, setSlots2] = useState(0)        // open "add diner" search bars on Review
+  const [srvId, setSrvId] = useState('')
+  const [partialAsk, setPartialAsk] = useState(null)
+  const [tabOpen, setTabOpen] = useState(false)
+  const drag = useDragBox()
   const [occNote, setOccNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -75,14 +84,15 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   if (isRes && time && !slots(date, mealFor(time, settings), settings).includes(time)) issues.unshift({ key: 'hours', step: 2, text: `${fmtTime(time)} is outside service hours.` })
   const capIssues = issues.filter(i => i.key === 'cap')
   const capHard = capIssues.some(i => i.pin)
-  const occ = OCCASIONS.find(o => o.value === occasion)
+  const occLabels = occs.map(v => OCCASIONS.find(o => o.value === v)?.label || v)
+  const toggleOcc = v => setOccs(v === '' ? [] : occs.includes(v) ? occs.filter(x => x !== v) : [...occs, v])
 
   const value = {
     Party: `Table of ${party}`,
     Time: time ? fmtShort(time) : '',
     Table: tables.length ? `Table ${tables[0]}` : roomObj ? roomObj.name : '',
     Room: roomObj ? roomObj.name : 'No preference',
-    Occasion: occasion ? occ.label : 'None',
+    Occasion: occs.length ? occLabels.join(', ') : 'None',
   }
   const label = (s, i) => (done.has(s) && value[s] ? value[s] : s)
 
@@ -112,7 +122,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   }
 
   const approvalIssues = issues.filter(i => i.pin && !(i.key === 'cap' && capOk === time))
-  async function save(approvedBy) {
+  async function save(approvedBy, arrivedCount) {
     setBusy(true); setErr('')
     try {
       const base = {
@@ -123,17 +133,18 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
       let saved
       if (isRes) saved = await saveBooking(act, { ...base, kind: 'reservation', status: 'reserved', service_date: date, time, meal: mealFor(time, settings), occasion, occasion_note: occasion ? occNote.trim() : '' }, dn)
       else if (mode === 'walkin') {
-        saved = await saveBooking(act, { ...base, kind: 'walkin', status: 'seated', service_date: ctx.date, time: t0, meal: ctx.meal, arrived: party, seated_at: new Date().toISOString(), occasion, occasion_note: occasion ? occNote.trim() : '' }, dn)
-        for (const t of tables) await act.setTable(ctx.date, ctx.meal, room, t, { status: null, flags: { bread: true } })
+        const part = arrivedCount && arrivedCount < party
+        saved = await saveBooking(act, { ...base, kind: 'walkin', status: part ? 'partial' : 'seated', service_date: ctx.date, time: t0, meal: ctx.meal, arrived: part ? arrivedCount : party, seated_at: new Date().toISOString(), server_id: srvId || null, occasion, occasion_note: occasion ? occNote.trim() : '' }, dn)
+        for (const t of tables) await act.setTable(ctx.date, ctx.meal, room, t, { status: null })
       } else saved = await saveBooking(act, { ...base, kind: 'waitlist', status: 'waitlist', service_date: ctx.date, time: t0, meal: ctx.meal, tables: [] }, dn)
       onSaved(saved)
     } catch (e) { setErr(e.message); setBusy(false) }
   }
-  function tryConfirm() {
+  function tryConfirm(arrivedCount) {
     const m = missing()
     if (m) { go(m[0]); setErr(m[1]); return }
-    if (approvalIssues.length && !can(role, 'override')) return setPin({ reason: approvalIssues.map(i => i.text).join(' '), ok: () => save('Manager PIN') })
-    save(approvalIssues.length ? user : null)
+    if (approvalIssues.length && !can(role, 'override')) return setPin({ reason: approvalIssues.map(i => i.text).join(' '), ok: () => save('Manager PIN', arrivedCount) })
+    save(approvalIssues.length ? user : null, arrivedCount)
   }
   async function toTeresa() {
     if (!leadName) { setErr('Search for who the reservation is for first.'); return }
@@ -164,25 +175,31 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     </Sheet>
   )
 
+  const roomServer = roomObj && (() => { const sc = day.sections?.find(x => x.room === room && x.meal === ctx.meal); return sc && (ctx.servers || []).find(x => x.id === sc.server_id) })()
   const secIssues = issues.filter(i => (i.step === 1 && cur === 'Party') || (i.step === 2 && cur === 'Time') || (i.step === 3 && (cur === 'Table' || cur === 'Room')))
   const mapOn = (cur === 'Table') && roomObj && day.ready
   const map = roomObj && <FloorMap room={roomObj} state={{ ...(day.roomStates[room] || { open: true }), open: true, event: null }} ctx={mapCtx} types={ctx.types} highlight={tables} onTable={pickTable} />
 
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="sheet wizard" role="dialog" aria-label={M.title}>
-        <div className="wizhd"><h2>{M.title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
+      <div className="sheet wizard" role="dialog" aria-label={M.title} style={drag.box}>
+        <div className="wizhd" {...drag.handle}>
+          <div className="titlesel">
+            <button className="titlebtn" aria-haspopup="listbox" aria-expanded={tabOpen} onClick={() => setTabOpen(!tabOpen)}><h2>{tabTitle(T, M)}</h2><i>▾</i></button>
+            {tabOpen && (
+              <div className="titlelist" role="listbox" aria-label="Booking type">
+                {SEARCH_TABS.map(t => <button key={t.key} role="option" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''}
+                  onClick={() => { if (tab !== t.key) { setTab(t.key); setLead(null); setDraft('') } setTabOpen(false) }}>{tabTitle(t, M)}</button>)}
+              </div>
+            )}
+          </div>
+          <button className="x" onClick={onClose} aria-label="Close">×</button>
+        </div>
 
         {mapOn ? (
           lead && <div className="wizsearch slim"><b>{lead.id ? lastFirst(leadName) : leadName}</b>{lead.member_number && <span className="numtag">#{lead.member_number}</span>}</div>
         ) : (
           <div className="wizsearch">
-            <div className="searchtabs" role="tablist" aria-label="Search in">
-              {SEARCH_TABS.map(t => (
-                <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''}
-                  onClick={() => { if (tab !== t.key) { setTab(t.key); setLead(null); setDraft('') } }}>{t.label}</button>
-              ))}
-            </div>
             {lead ? <Chosen big p={lead.id ? lead : { first_name: lead.name }} onClear={() => setLead(null)} />
               : <GuestSearch key={tab} big search={T.search} placeholder={T.placeholder} newStatus={T.add || null} allowTyped={!isRes} onDraft={setDraft} bad={!!err && !!draft.trim()}
                 onPick={p => { setLead(p.id ? p : { name: p.name }); setDraft(''); setErr('') }} autoFocus={!preset.tables} />}
@@ -244,10 +261,9 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
             <div className="stack">
               <h3 className="wiztitle">Are we celebrating today?</h3>
               <div className="occgrid">
-                {OCCASIONS.map(o => <button key={o.value || 'none'} className={'opt' + (occasion === o.value ? ' on' : '')} onClick={() => setOccasion(o.value)}>{o.label}</button>)}
+                {OCCASIONS.map(o => <button key={o.value || 'none'} aria-pressed={o.value ? occs.includes(o.value) : !occs.length} className={'opt' + ((o.value ? occs.includes(o.value) : !occs.length) ? ' on' : '')} onClick={() => toggleOcc(o.value)}>{o.label}</button>)}
               </div>
-              {occasion && <Field label="Details"><textarea className="in occnote" rows={2} value={occNote} onChange={e => setOccNote(e.target.value)} aria-label="Occasion details" /></Field>}
-              {diners.length > 0 && <DinerList compact diners={diners} party={party} lockFirst onRemove={i => setExtra(extra.filter((_, j) => j !== i - 1))} onAdd={d => setExtra([...extra, d])} />}
+              {occs.length > 0 && <Field label="Details"><textarea className="in occnote" rows={2} value={occNote} onChange={e => setOccNote(e.target.value)} aria-label="Occasion details" /></Field>}
             </div>
           )}
 
@@ -260,16 +276,43 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
               <div className="revgrid">
                 {[
-                  isRes && ['Time', 'Date', fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
-                  isRes && ['Time', 'Time', time ? `${fmtShort(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : '—'],
                   ['Party', 'Party', `${party} guest${party === 1 ? '' : 's'}`],
+                  isRes && ['Time', 'Date', fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
+                  ['Time', 'Time', isRes ? (time ? `${fmtShort(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : '—') : `${fmtShort(t0)} · Now`],
                   mode !== 'waitlist' && ['Table', 'Table', tables.length ? `${tables[0]} · ${roomObj?.name}` : roomObj ? roomObj.name : '—'],
                   mode === 'waitlist' && ['Room', 'Room', roomObj ? roomObj.name : 'No preference'],
-                  mode !== 'waitlist' && ['Occasion', 'Occasion', occasion ? occasionLabel({ occasion, occasion_note: occNote.trim() }) : 'None'],
-                  mode !== 'waitlist' && ['Occasion', 'Diners', diners.length ? `${diners.length} of ${party}` : '—'],
-                ].filter(Boolean).map(([to, k, v]) => <button key={k} className="revcell" onClick={() => go(S.indexOf(to))}><span>{k}</span><b>{v}</b></button>)}
+                  isRes && ['Occasion', 'Occasion', occs.length ? occLabels.join(' + ') : 'None'],
+                  isRes && occs.length > 0 && occNote.trim() && ['Occasion', 'Notes', occNote.trim()],
+                ].filter(Boolean).map(([to, k, v]) => <button key={k} className="revcell" onClick={() => S.includes(to) && go(S.indexOf(to))}><span>{k}</span><b>{v}</b></button>)}
               </div>
-              {extra.length > 0 && <div className="revdiners">{diners.map((d, i) => <span key={i}>{d.person_id ? lastFirst(d.name) : d.name}</span>)}</div>}
+              {mode === 'walkin' && <>
+                <div className="occgrid small" aria-label="Occasion">
+                  {OCCASIONS.filter(o => o.value).map(o => <button key={o.value} aria-pressed={occs.includes(o.value)} className={'opt' + (occs.includes(o.value) ? ' on' : '')} onClick={() => toggleOcc(o.value)}>{o.label}</button>)}
+                </div>
+                <select className="in" value={srvId} onChange={e => setSrvId(e.target.value)} aria-label="Server">
+                  <option value="">{roomServer ? `Server: ${roomServer.name}` : 'No server assigned'}</option>
+                  {(ctx.servers || []).filter(x => x.active !== false).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </>}
+              {mode !== 'waitlist' && (extra.length > 0 || slots2 > 0) && (
+                <div className="diners compact">
+                  {extra.map((d, i) => (
+                    <div className="drow" key={i}>
+                      <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>
+                      {d.person?.member_number && <span className="note">#{d.person.member_number}</span>}
+                      {d.person?.allergens?.length > 0 && <span className="chip warn">{d.person.allergens.join(', ')}</span>}
+                      <button className="x" aria-label={`Remove ${d.name}`} onClick={() => setExtra(extra.filter((_, j) => j !== i))}>×</button>
+                    </div>
+                  ))}
+                  {Array.from({ length: Math.min(slots2, Math.max(0, party - diners.length)) }, (_, i) => (
+                    <div className="drow slot" key={'s' + i + '-' + extra.length}>
+                      <PersonPicker allowNew placeholder={`Diner ${diners.length + i + 1}`}
+                        onPick={p => { setExtra(x => [...x, p.id ? { name: fullName(p), person_id: p.id, person: p } : { name: p.name }]); setSlots2(n => Math.max(0, n - 1)) }} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {mode !== 'waitlist' && diners.length < party && !slots2 && <button className="btn adddiners" onClick={() => setSlots2(party - diners.length)}>Add diners</button>}
               <Issues list={issues.filter(i => !(i.key === 'cap' && capOk === time))} />
             </div>
           )}
@@ -282,7 +325,8 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
             ? <button className="btn big primary" style={{ flex: 2 }} onClick={next}>Next ›</button>
             : <>
               {isRes && issues.some(i => i.key === 'big') && <button className="btn big" disabled={busy} onClick={toTeresa}>Send to Teresa</button>}
-              <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={tryConfirm}>{approvalIssues.length && !can(role, 'override') ? 'Manager approval' : M.cta}</button>
+              {mode === 'walkin' && <button className="btn big partial" disabled={busy || party < 2} onClick={() => setPartialAsk(half(party))}>Partially seat</button>}
+              <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={() => tryConfirm()}>{approvalIssues.length && !can(role, 'override') ? 'Manager approval' : M.cta}</button>
             </>}
         </div>
       </div>
@@ -297,6 +341,12 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
         <Sheet title={ask.title} onClose={() => setAsk(null)}
           footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setAsk(null)}>Back</button><button className="btn big primary" style={{ flex: 2 }} onClick={() => { const f = ask.ok; setAsk(null); f() }}>{ask.okLabel}</button></>}>
           <p style={{ margin: 0 }}>{ask.text}</p>
+        </Sheet>
+      )}
+      {partialAsk !== null && (
+        <Sheet title="Partially seat" onClose={() => setPartialAsk(null)}
+          footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setPartialAsk(null)}>Back</button><button className="btn big primary" style={{ flex: 2 }} onClick={() => { const n = partialAsk; setPartialAsk(null); tryConfirm(n) }}>Seat {partialAsk} of {party}</button></>}>
+          <div className="row" style={{ justifyContent: 'center' }}><span className="lbl" style={{ margin: 0 }}>Arrived</span><Stepper value={partialAsk} min={1} max={party - 1} onChange={setPartialAsk} /></div>
         </Sheet>
       )}
       {pin && <PinSheet settings={settings} reason={pin.reason} onClose={() => setPin(null)} onOk={() => { const f = pin.ok; setPin(null); f() }} />}

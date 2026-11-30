@@ -1,21 +1,50 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-export function Sheet({ title, sub, onClose, children, footer, wide }) {
+// Drag a modal by its header (desktop and tablet widths). Buttons and fields in the header still work.
+export function useDragBox() {
+  const [off, setOff] = useState([0, 0])
+  const st = useRef(null)
+  const onPointerDown = e => {
+    if (e.target.closest('button, input, select, textarea, a, [role=tab], [role=option]')) return
+    if (window.innerWidth <= 760) return
+    st.current = { x: e.clientX, y: e.clientY, ox: off[0], oy: off[1] }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+  }
+  const onPointerMove = e => {
+    const s = st.current
+    if (!s) return
+    const maxX = window.innerWidth / 2, maxY = window.innerHeight / 2
+    setOff([Math.max(-maxX, Math.min(maxX, s.ox + e.clientX - s.x)), Math.max(-maxY, Math.min(maxY, s.oy + e.clientY - s.y))])
+  }
+  const end = () => { st.current = null }
+  return {
+    box: { translate: `${off[0]}px ${off[1]}px` },
+    handle: { onPointerDown, onPointerMove, onPointerUp: end, onPointerCancel: end, 'data-drag': '' },
+  }
+}
+
+export function Sheet({ title, sub, onClose, children, footer, wide, inline }) {
+  const drag = useDragBox()
   useEffect(() => {
+    if (inline) return
     const k = e => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [onClose])
+  }, [onClose, inline])
+  const inner = (
+    <>
+      <div className={'sheethd' + (title ? '' : ' bare')} {...(inline ? {} : drag.handle)}>
+        {title && <div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>}
+        <button className="x" onClick={onClose} aria-label="Close">×</button>
+      </div>
+      <div className="sheetbody">{children}</div>
+      {footer && <div className="sheetft">{footer}</div>}
+    </>
+  )
+  if (inline) return <div className="panelsheet" role="region" aria-label={title || 'Reservation'}>{inner}</div>
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className={'sheet' + (wide ? ' wide' : '')} role="dialog" aria-label={title}>
-        <div className={'sheethd' + (title ? '' : ' bare')}>
-          {title && <div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>}
-          <button className="x" onClick={onClose} aria-label="Close">×</button>
-        </div>
-        <div className="sheetbody">{children}</div>
-        {footer && <div className="sheetft">{footer}</div>}
-      </div>
+      <div className={'sheet' + (wide ? ' wide' : '')} role="dialog" aria-label={title} style={drag.box}>{inner}</div>
     </div>
   )
 }

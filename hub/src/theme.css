@@ -588,3 +588,53 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .sw-room { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .sw-table { font-family: var(--serif); font-size: 30px; font-weight: 600; color: var(--rust); line-height: 1.1; }
 .sw-srv { font-size: 17px; font-weight: 600; }
+
+/* round 4 */
+[data-drag] { cursor: move; touch-action: none; }
+[data-drag] button, [data-drag] input, [data-drag] select { cursor: pointer; }
+.titlesel { position: relative; }
+.titlebtn { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; padding: 2px 8px; border-radius: var(--r); }
+.titlebtn:hover { background: rgba(255,255,255,.1); }
+.titlebtn h2 { margin: 0; }
+.titlebtn i { font-style: normal; font-size: 12px; opacity: .8; }
+.titlelist { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); min-width: 260px; z-index: 30; background: #fff; border: 1px solid var(--border); border-radius: var(--r); box-shadow: 0 10px 28px rgba(28,16,8,.22); overflow: hidden; }
+.titlelist button { display: block; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 12px 16px; text-align: center; font-size: 15px; color: var(--ink); font-family: var(--serif); }
+.titlelist button:last-child { border-bottom: 0; }
+.titlelist button.on { color: var(--rust); font-weight: 700; }
+.titlelist button:hover { background: var(--linen); }
+.occgrid.small { grid-template-columns: repeat(6, 1fr); }
+.occgrid.small .opt { padding: 8px 4px; font-size: 13px; }
+.adddiners { align-self: center; min-width: 200px; }
+.drow.slot { padding: 6px 8px; }
+.drow.slot .picker { flex: 1; }
+.panelsheet { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--linen); }
+.panelsheet .sheetbody { flex: 1; overflow-y: auto; }
+.panelsheet .sheethd { padding: 8px 12px 0; }
+.rvwhere { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 6px 0; }
+.rvwhere button { background: none; border: 0; padding: 4px 2px; font-size: 15px; font-weight: 600; color: var(--ink); border-bottom: 1px dashed transparent; }
+.rvwhere button:hover { border-bottom-color: var(--border); }
+.rvwhere button.tb { font-family: var(--serif); font-size: 19px; color: var(--rust); }
+.sdot { width: 7px; height: 7px; transform: rotate(45deg); background: var(--brass, #B8873B); display: inline-block; border-radius: 1px; }
+.arrival { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.arrtag { display: inline-block; font-size: 12px; font-weight: 700; color: #2F6B3A; background: #E4F1DF; border: 1px solid #A9CF9C; border-radius: 999px; padding: 1px 9px; margin-top: 3px; }
+.arrtag.big { font-size: 13px; padding: 4px 12px; margin: 0; }
+.waitsel { width: auto; min-width: 140px; padding: 6px 10px; }
+.pill.arr { border-left-color: #4E9A3A; }
+.srvlist { display: flex; flex-direction: column; gap: 6px; }
+.srvpick { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--border); border-radius: var(--r); padding: 11px 14px; font-size: 15px; text-align: left; }
+.srvpick.on { border-color: var(--rust); color: var(--rust); font-weight: 700; }
+/* partially sat: amber with diagonal stripes */
+.pill.st-partial { --st-bd: #D08A12; border-left-width: 6px; background: repeating-linear-gradient(135deg, #FBE9C2 0 10px, #F6DCA0 10px 20px); border-color: #E0B45A; }
+.pill.st-partial .r { background: rgba(255,250,238,.85); }
+.ptag.partial { margin-left: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff; background: #C77D0A; border-radius: 3px; padding: 1px 6px; }
+.splitter.shut { width: 20px; cursor: default; }
+.splitter.shut .gripbtn { width: 20px; border-radius: 0 6px 6px 0; }
+.pill .r .ptag.partial { margin: 0 0 4px; display: inline-block; }
+.panelsheet .rvacts .btn.big { min-width: 0; flex: 1; padding-left: 8px; padding-right: 8px; }
+.panelsheet .rvacts { padding: 0 2px; }
+.panelsheet .rvsmall { flex-wrap: wrap; }
+.panelsheet .rvsmall .btn.sm { padding: 6px 10px; }
+.panelsheet .rvwhere { gap: 8px; }
+.panelsheet .rvwhere button { font-size: 14px; }
+.panelsheet .rvwhere button.tb { font-size: 17px; }
+.panelsheet .arrival .waitsel { min-width: 110px; }

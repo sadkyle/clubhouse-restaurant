@@ -61,8 +61,10 @@ export const OCCASIONS = [
   { value: 'celebration', label: 'Celebration' },
   { value: 'other', label: 'Other' },
 ]
+export const occasionList = r => (r.occasion || '').split(',').map(x => x.trim()).filter(Boolean)
 export const occasionLabel = r => {
-  const o = OCCASIONS.find(x => x.value === (r.occasion || ''))
-  if (!o?.value) return r.occasion_note || ''
-  return r.occasion_note ? `${o.label}: ${r.occasion_note}` : o.label
+  const names = occasionList(r).map(v => OCCASIONS.find(o => o.value === v)?.label || v)
+  const head = names.join(' + ')
+  if (!head) return r.occasion_note || ''
+  return r.occasion_note ? `${head}: ${r.occasion_note}` : head
 }

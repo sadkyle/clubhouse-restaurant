@@ -1,3 +1,4 @@
+import { WAITING_AREAS } from './Sheets.jsx'
 import { useState } from 'react'
 import { Field, Opts, Switch } from './ui.jsx'
 import { PersonPicker } from './People.jsx'
@@ -56,6 +57,8 @@ export function SettingsPage({ ctx, act, onClose }) {
             <Field label="Booking interval (minutes)"><input className="in" type="number" min="5" step="5" value={s.slotMinutes} onChange={e => set({ slotMinutes: num(e.target.value) || 15 })} /></Field>
           </div>
           <div className="toggle" style={{ marginTop: 10 }}><span>24-hour clock</span><Switch on={!!s.clock24} label="24-hour clock" onChange={v => set({ clock24: v })} /></div>
+          <Field label="Waiting areas"><input className="in" key={(s.waitingAreas || WAITING_AREAS).join('|')} defaultValue={(s.waitingAreas || WAITING_AREAS).join(', ')}
+            onBlur={e => set({ waitingAreas: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} aria-label="Waiting areas" /></Field>
         </div>
 
         <div className="panel">

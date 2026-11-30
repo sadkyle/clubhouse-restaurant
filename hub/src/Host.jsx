@@ -49,10 +49,9 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
   const srv = serverOf(r)
   const isWait = r.status === 'waitlist'
   const isSeated = r.status === 'seated' || r.status === 'partial'
-  const needsBread = isSeated && r.tables.some(t => tableState.find(s => s.room === r.room && s.table_id === t && s.meal === r.meal)?.flags?.bread)
   const quick = (e, a) => { e.stopPropagation(); onQuick(r, a) }
   return (
-    <div className={`pill st-${r.status}`}>
+    <div className={`pill st-${r.status}` + (r.arrival && ['reserved', 'waitlist'].includes(r.status) ? ' arr' : '')}>
       <button className="pillmain" onClick={() => onOpen(r)}>
         <div className="l">
           <div className="line1">
@@ -61,9 +60,13 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
             <span className="pparty">{r.status === 'partial' ? `${r.arrived}/${r.party_size}p` : `${r.party_size}p`}</span>
             {mks.length > 0 && <><span className="bar">|</span><span className="mks">{mks.map((m, i) => <i key={i} className={m.cls} title={m.title} aria-label={m.title} />)}</span></>}
           </div>
+          {r.arrival && ['reserved', 'waitlist'].includes(r.status) && (
+            <div className="arrtag">{r.arrival === 'partial' ? `${r.arrived} of ${r.party_size} here` : 'Arrived'}{r.waiting_at ? ` · ${r.waiting_at}` : ''}</div>
+          )}
           {names.map((n, i) => <div className="nm" key={i}>{n}</div>)}
         </div>
         <div className="r">
+          {r.status === 'partial' && <span className="ptag partial">Partial</span>}
           <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? r.tables.join('+') : '—'}</div>
           <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
         </div>
