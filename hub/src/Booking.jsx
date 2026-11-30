@@ -10,8 +10,8 @@ import { FloorMap } from './Floor.jsx'
 import { sb, res, must } from './lib/supabase.js'
 import { loadSnapshot } from './lib/store.js'
 import { roomState } from './lib/floor.js'
-import { slots, fmtTime, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
-import { capCheck, tableWarnings, fullName } from './lib/rules.js'
+import { slots, fmtTime, fmtShort, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
+import { capCheck, tableWarnings, fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
 import { can, tableStatus, STATUS_LABEL } from './lib/service.js'
 
 const TYPES = [
@@ -93,12 +93,15 @@ const Issues = ({ list }) => list.length ? <div className="alertbox">{list.map((
 
 /* ─────────────────────────── New reservation ─────────────────────────── */
 
-const SECTIONS = ['Party', 'Time', 'Table', 'Notes']
+const SECTIONS = ['Party', 'Time', 'Table', 'Occasion', 'Review']
 const SEARCH_TABS = [
   { key: 'member', label: 'Member', placeholder: 'Search member directory', search: { status: 'member' }, type: 'member' },
   { key: 'reciprocal', label: 'Reciprocal', placeholder: 'Search reciprocal guests', search: { status: 'reciprocal' }, type: 'reciprocal', add: 'reciprocal' },
   { key: 'guestbook', label: 'Guest Book', placeholder: 'Search the guest book', search: { notStatus: 'member' }, type: 'unaffiliated', add: 'guest' },
 ]
+
+// Where the time wheel starts: the first seating of the service in view.
+const startTime = (date, meal, settings) => slots(date, meal, settings)[0] || '18:00'
 
 export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }) {
   const { settings, rooms, role, user } = ctx
@@ -108,13 +111,11 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
   const [extra, setExtra] = useState([])
   const [party, setParty] = useState(preset.party_size || 2)
   const [date, setDate] = useState(preset.date || ctx.date)
-  const [meal, setMeal] = useState(ctx.meal)
   const [time, setTime] = useState('')
   const [room, setRoom] = useState(preset.room || '')
   const [tables, setTables] = useState(preset.tables || [])
-  const [notes, setNotes] = useState('')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
+  const [occasion, setOccasion] = useState('')
+  const [occNote, setOccNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [sent, setSent] = useState(false)
@@ -127,11 +128,22 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
   const people = uniq([lead, ...extra.map(d => d.person)])
   const allergens = [...new Set(people.flatMap(p => p.allergens || []))]
   const issues = bookingIssues({ kind: 'reservation', date, time, party, room, tables, people }, day, ctx)
+  if (time && !slots(date, mealFor(time, settings), settings).includes(time)) issues.unshift({ key: 'hours', step: 2, text: `${fmtTime(time)} is outside service hours.` })
   const { needsPin, approve, sheet } = useApproval(ctx, issues)
+  const roomObj = rooms.find(r => r.key === room)
+  const occ = OCCASIONS.find(o => o.value === occasion)
 
-  const pickLead = p => { setLead(p); setErr(''); if (p) { setPhone(ph => ph || p.phone || ''); setEmail(em => em || p.email || '') } }
-  const slotList = slots(date, meal, settings)
-  const booked = new Set(day.reservations.filter(r => !['cancelled', 'no_show'].includes(r.status)).map(r => r.time.slice(0, 5)))
+  const go = n => {
+    if (n === 2 && !time) setTime(startTime(date, ctx.meal, settings))
+    setSec(n); setErr('')
+  }
+  const labels = [
+    `Table of ${party}`,
+    time ? fmtShort(time) : 'Time',
+    tables.length ? `Table ${tables.join('+')}` : roomObj ? roomObj.name : 'Table',
+    occasion ? occ.label : 'Occasion',
+    'Review',
+  ]
 
   function missing() {
     if (!name) return [0, 'Search for who the reservation is for.']
@@ -144,7 +156,7 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
     try {
       const saved = await saveBooking(act, {
         kind: 'reservation', service_date: date, time, meal: mealFor(time, settings), party_size: party, room: room || null, tables,
-        booking_type: T.type, account_id: lead?.id || null, name, phone: phone || null, email: email || null, notes,
+        booking_type: T.type, account_id: lead?.id || null, name, occasion, occasion_note: occasion ? occNote.trim() : '',
         status: 'reserved', created_by: user, ...(approvedBy ? { approved_by: approvedBy } : {}),
       }, diners)
       onSaved(saved)
@@ -152,13 +164,17 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
   }
   function tryConfirm() {
     const m = missing()
-    if (m) { if (m[0]) setSec(m[0]); setErr(m[1]); return }
+    if (m) { if (m[0]) go(m[0]); setErr(m[1]); return }
     approve(confirm)
   }
   async function toTeresa() {
     if (!name) { setErr('Search for who the reservation is for first.'); return }
     setBusy(true); setErr('')
-    try { await sendEventRequest({ name, party, date, time: time ? fmtTime(time) : '', room: rooms.find(r => r.key === room)?.name || '', phone, email, notes, from: user }); setSent(true) } catch (e) { setErr(e.message) }
+    try {
+      await sendEventRequest({ name, party, date, time: time ? fmtTime(time) : '', room: roomObj?.name || '', phone: lead?.phone || '', email: lead?.email || '',
+        notes: occasion ? occasionLabel({ occasion, occasion_note: occNote.trim() }) : '', from: user })
+      setSent(true)
+    } catch (e) { setErr(e.message) }
     setBusy(false)
   }
 
@@ -169,7 +185,6 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
   )
 
   const secIssues = issues.filter(i => i.step === sec)
-  const roomObj = rooms.find(r => r.key === room)
   const mapCtx = { reservations: day.reservations, tableState: day.tableState, meal: mealFor(time || '18:00', settings), date, settings }
 
   return (
@@ -187,12 +202,12 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
             ))}
           </div>
           {lead ? <Chosen big p={lead} onClear={() => setLead(null)} />
-            : <GuestSearch key={tab} big search={T.search} placeholder={T.placeholder} newStatus={T.add || null} onPick={pickLead} autoFocus />}
+            : <GuestSearch key={tab} big search={T.search} placeholder={T.placeholder} newStatus={T.add || null} onPick={p => { setLead(p); setErr('') }} autoFocus />}
         </div>
 
-        <div className="secbar" role="tablist" aria-label="Sections" style={{ '--i': sec - 1 }}>
+        <div className="secbar" role="tablist" aria-label="Sections" style={{ '--i': sec - 1, '--n': SECTIONS.length }}>
           {SECTIONS.map((s, i) => (
-            <button key={s} role="tab" aria-selected={sec === i + 1} className={sec === i + 1 ? 'on' : ''} onClick={() => { setSec(i + 1); setErr('') }}>{s}</button>
+            <button key={s} role="tab" aria-label={s} aria-selected={sec === i + 1} className={(sec === i + 1 ? 'on' : '') + (labels[i] !== s ? ' set' : '')} onClick={() => go(i + 1)}>{labels[i]}</button>
           ))}
           <i className="slider" />
         </div>
@@ -206,7 +221,6 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
                 <span>{party}</span>
                 <button onClick={() => setParty(Math.min(60, party + 1))} aria-label="More">+</button>
               </div>
-              <div className="note">guests</div>
               {secIssues.length > 0 && <div className="brassbox" style={{ textAlign: 'center' }}>{secIssues.map(i => <div key={i.text}>{i.text}</div>)}
                 <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}><button className="btn" disabled={busy} onClick={toTeresa}>Send to Teresa as event</button></div></div>}
             </div>
@@ -215,26 +229,14 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
           {sec === 2 && (
             <div className="stack">
               <div className="datenav">
-                <button onClick={() => { setDate(addDays(date, -1)); setTime('') }} aria-label="Previous day" disabled={date <= today()}>‹</button>
+                <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day" disabled={date <= today()}>‹</button>
                 <button className="mid" onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.click()}>
                   <b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}
                 </button>
-                <input ref={dateInput} type="date" min={today()} value={date} onChange={e => { if (e.target.value) { setDate(e.target.value); setTime('') } }} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
-                <button onClick={() => { setDate(addDays(date, 1)); setTime('') }} aria-label="Next day">›</button>
+                <input ref={dateInput} type="date" min={today()} value={date} onChange={e => { if (e.target.value) setDate(e.target.value) }} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
+                <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
               </div>
-              <div className="seg light wide" role="group" aria-label="Service">
-                {['lunch', 'dinner'].map(m => <button key={m} className={meal === m ? 'on' : ''} onClick={() => { setMeal(m); setTime('') }}>{m === 'lunch' ? 'Lunch' : 'Dinner'}</button>)}
-              </div>
-              <div className="timegrid">
-                {slotList.map(s => (
-                  <button key={s} className={'tslot' + (time === s ? ' on' : '') + (booked.has(s) ? ' booked' : '')} onClick={() => setTime(time === s ? '' : s)}>{fmtTime(s)}</button>
-                ))}
-              </div>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span className="legend"><span className="bookdot" />Times with bookings</span>
-                <label className="row" style={{ gap: 6 }}><span className="note">Exact time</span>
-                  <input className="in" style={{ width: 130 }} type="time" step="60" value={time} onChange={e => { setTime(e.target.value); if (e.target.value) setMeal(mealFor(e.target.value, settings)) }} /></label>
-              </div>
+              <TimeWheel value={time || startTime(date, ctx.meal, settings)} onChange={setTime} />
               <Issues list={secIssues} />
             </div>
           )}
@@ -263,22 +265,33 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
 
           {sec === 4 && (
             <div className="stack">
-              <div className="summary">
-                {[
-                  ['Name', name || 'Not chosen yet'],
-                  ['Party', `${party} guest${party === 1 ? '' : 's'}`],
-                  ['Time', time ? `${fmtTime(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : 'Not chosen yet'],
-                  ['Date', fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })],
-                  ['Table', tables.length ? `Table ${tables.join(' + ')} · ${roomObj?.name}` : roomObj ? `${roomObj.name}, table at seating` : 'Not chosen yet'],
-                ].map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}
+              <h3 className="wiztitle">Are we celebrating today?</h3>
+              <div className="occgrid">
+                {OCCASIONS.map(o => <button key={o.value || 'none'} className={'opt' + (occasion === o.value ? ' on' : '')} onClick={() => setOccasion(o.value)}>{o.label}</button>)}
+              </div>
+              {occasion && <Field label="Details"><input className="in" value={occNote} onChange={e => setOccNote(e.target.value)} aria-label="Occasion details" /></Field>}
+              {diners.length > 0 && <DinerList diners={diners} party={party} lockFirst onRemove={i => setExtra(extra.filter((_, j) => j !== i - 1))} onAdd={d => setExtra([...extra, d])} />}
+            </div>
+          )}
+
+          {sec === 5 && (
+            <div className="stack tight">
+              <div className="revhead">
+                <b>{name ? lastFirst(name) : 'No guest chosen'}</b>
+                {lead?.member_number && <span className="numtag">#{lead.member_number}</span>}
               </div>
               {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
-              {diners.length > 0 && <DinerList diners={diners} party={party} lockFirst onRemove={i => setExtra(extra.filter((_, j) => j !== i - 1))} onAdd={d => setExtra([...extra, d])} />}
-              <div className="grid2">
-                <Field label="Phone"><input className="in" type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
-                <Field label="Email"><input className="in" type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>
+              <div className="revgrid">
+                {[
+                  [2, 'Date', fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
+                  [2, 'Time', time ? `${fmtShort(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : '—'],
+                  [1, 'Party', `${party} guest${party === 1 ? '' : 's'}`],
+                  [3, 'Table', tables.length ? `${tables.join(' + ')} · ${roomObj?.name}` : roomObj ? roomObj.name : '—'],
+                  [4, 'Occasion', occasion ? occasionLabel({ occasion, occasion_note: occNote.trim() }) : 'None'],
+                  [4, 'Diners', diners.length ? `${diners.length} of ${party}` : '—'],
+                ].map(([to, k, v]) => <button key={k} className="revcell" onClick={() => go(to)}><span>{k}</span><b>{v}</b></button>)}
               </div>
-              <Field label="Special requests and notes"><textarea className="in" rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
+              {extra.length > 0 && <div className="revdiners">{diners.map((d, i) => <span key={i}>{d.person_id ? lastFirst(d.name) : d.name}</span>)}</div>}
               <Issues list={issues} />
             </div>
           )}
@@ -287,8 +300,8 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
         <div className="sheetft wizft">
           {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
           <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
-          {sec < 4
-            ? <button className="btn big primary" style={{ flex: 2 }} onClick={() => { setSec(sec + 1); setErr('') }}>Next ›</button>
+          {sec < SECTIONS.length
+            ? <button className="btn big primary" style={{ flex: 2 }} onClick={() => go(sec + 1)}>Next ›</button>
             : <>
               {issues.some(i => i.key === 'big') && <button className="btn big" disabled={busy} onClick={toTeresa}>Send to Teresa</button>}
               <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={tryConfirm}>{needsPin ? 'Manager approval' : 'Confirm reservation'}</button>
@@ -296,6 +309,63 @@ export function NewReservationWizard({ ctx, act, onClose, onSaved, preset = {} }
         </div>
       </div>
       {sheet}
+    </div>
+  )
+}
+
+/* Three-part time wheel: hour, minute in 15s, AM/PM. */
+const ITEM = 44
+const HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const MINS = ['00', '15', '30', '45']
+const HALVES = ['AM', 'PM']
+
+export function TimeWheel({ value, onChange }) {
+  const m = toMin(value)
+  const h24 = Math.floor(m / 60)
+  const hi = ((h24 + 11) % 12)
+  const mi = Math.min(3, Math.round((m % 60) / 15))
+  const ai = h24 < 12 ? 0 : 1
+  const set = (h, mm, a) => onChange(fromMin(((HOURS[h] % 12) + (a ? 12 : 0)) * 60 + Number(MINS[mm])))
+  return (
+    <div className="wheel" role="group" aria-label="Time">
+      <WheelCol label="Hour" items={HOURS} index={hi} onIndex={i => set(i, mi, ai)} />
+      <span className="wheelsep">:</span>
+      <WheelCol label="Minute" items={MINS} index={mi} onIndex={i => set(hi, i, ai)} />
+      <WheelCol label="AM or PM" items={HALVES} index={ai} onIndex={i => set(hi, mi, i)} />
+      <i className="wheelband" />
+    </div>
+  )
+}
+
+function WheelCol({ items, index, onIndex, label }) {
+  const ref = useRef(null)
+  const timer = useRef(null)
+  const first = useRef(true)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || Math.round(el.scrollTop / ITEM) === index) { first.current = false; return }
+    el.scrollTo({ top: index * ITEM, behavior: first.current ? 'auto' : 'smooth' })
+    first.current = false
+  }, [index])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const onScroll = () => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      const el = ref.current
+      if (!el) return
+      const i = Math.max(0, Math.min(items.length - 1, Math.round(el.scrollTop / ITEM)))
+      if (i !== index) onIndex(i)
+    }, 110)
+  }
+  const onKey = e => {
+    if (e.key === 'ArrowUp' && index > 0) { e.preventDefault(); onIndex(index - 1) }
+    if (e.key === 'ArrowDown' && index < items.length - 1) { e.preventDefault(); onIndex(index + 1) }
+  }
+  return (
+    <div className="wheelcol" ref={ref} onScroll={onScroll} onKeyDown={onKey} tabIndex={0} role="listbox" aria-label={label} aria-activedescendant={undefined}>
+      {items.map((it, i) => (
+        <div key={it} role="option" aria-selected={i === index} className={'wheelitem' + (i === index ? ' on' : '')} onClick={() => onIndex(i)}>{it}</div>
+      ))}
     </div>
   )
 }

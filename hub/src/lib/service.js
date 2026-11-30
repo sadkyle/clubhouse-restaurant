@@ -9,7 +9,7 @@ export const ROLES = [
 ]
 const RANK = { open: 0, service: 0, booking: 1, manager: 2 }
 export const can = (role, what) => {
-  const need = { book: 1, editPeople: 2, settings: 2, override: 2, rooms: 2, servers: 2 }[what] ?? 0
+  const need = { book: 1, editPeople: 2, personal: 2, settings: 2, override: 2, rooms: 2, servers: 2 }[what] ?? 0
   return RANK[role] >= need
 }
 

@@ -117,11 +117,13 @@ export async function searchPeople(q, opts = {}) {
   let query = res.from('people').select('*')
   if (words.length > 1) query = query.ilike('first_name', `${words[0]}%`).ilike('last_name', `${words.slice(1).join(' ')}%`)
   else query = query.or(`first_name.ilike.%${clean}%,last_name.ilike.%${clean}%,member_number.ilike.${clean}%`)
-  query = query.order('last_name').limit(8)
+  query = query.order('last_name').order('first_name').limit(8)
   if (opts.members) query = query.eq('status', 'member')
   if (opts.status) query = query.eq('status', opts.status)
   if (opts.notStatus) query = query.neq('status', opts.notStatus)
-  return must(query)
+  const rows = await must(query)
+  const key = p => `${p.last_name} ${p.first_name}`.toLowerCase()
+  return rows.sort((a, b) => key(a).localeCompare(key(b)))
 }
 
 // A read-only snapshot of another day, for booking ahead (statuses, caps and room closures on that date).

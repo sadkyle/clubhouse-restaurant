@@ -1,6 +1,7 @@
 import { fmtTime, dayFlag } from './lib/time.js'
 import { partyPeople } from './Host.jsx'
-import { fullName } from './lib/rules.js'
+import { fullName, occasionLabel } from './lib/rules.js'
+import { can } from './lib/service.js'
 
 // Flagged tables for one flag, with a button that clears it.
 function FlagCards({ flag, done, ctx, act }) {
@@ -71,15 +72,16 @@ export function SommView({ ctx, act, onOpen }) {
   const parties = live.map(r => ({ r, marks: partyPeople(r, diners, people).flatMap(p => {
     const b = dayFlag(p.birthday, date), a = dayFlag(p.anniversary, date)
     return [b && `${p.first_name}'s birthday ${b === 'today' ? 'today' : b}`, a && `${fullName(p)} anniversary ${a === 'today' ? 'today' : a}`].filter(Boolean)
-  }) })).filter(x => x.marks.length)
+  }).concat(occasionLabel(r) ? [occasionLabel(r)] : []) })).filter(x => x.marks.length)
+  const personal = can(ctx.role, 'personal')
   return (
     <div className="board">
       <div className="boardsec">Wine service requested</div>
       {wine.length ? <FlagCards flag="wine" done="Done" ctx={ctx} act={act} /> : <Empty>No requests.</Empty>}
       <div className="boardsec">Table touch requested</div>
       {touch.length ? <FlagCards flag="touch" done="Done" ctx={ctx} act={act} /> : <Empty>No requests.</Empty>}
-      <div className="boardsec">Guest alerts</div>
-      {alerts.length ? alerts.map(({ r, ppl }) => (
+      {personal && <div className="boardsec">Guest alerts</div>}
+      {!personal ? null : alerts.length ? alerts.map(({ r, ppl }) => (
         <PartyCard key={r.id} r={r} ctx={ctx} onOpen={onOpen}>{ppl.map(p => <div key={p.id} className="cue red">{p.first_name}: {p.alert}</div>)}</PartyCard>
       )) : <Empty>No alerts this service.</Empty>}
       <div className="boardsec">Celebrations</div>

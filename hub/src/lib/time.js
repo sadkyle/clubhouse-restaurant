@@ -14,6 +14,9 @@ export function fmtTime(t) {
   const m = toMin(t), h = Math.floor(m / 60), mm = m % 60
   return `${((h + 11) % 12) + 1}:${pad(mm)} ${h < 12 ? 'AM' : 'PM'}`
 }
+// Compact form for labels: 6:00pm
+export const fmtShort = t => fmtTime(t).replace(' ', '').toLowerCase()
+
 export function fmtDate(s, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
   return parseYmd(s).toLocaleDateString(undefined, opts)
 }

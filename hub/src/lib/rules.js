@@ -51,3 +51,18 @@ export function expectedEnd(r, settings) {
 }
 
 export const fullName = p => p ? `${p.first_name} ${p.last_name}`.trim() : ''
+
+export const OCCASIONS = [
+  { value: '', label: 'None' },
+  { value: 'birthday', label: 'Birthday' },
+  { value: 'anniversary', label: 'Anniversary' },
+  { value: 'business', label: 'Business' },
+  { value: 'date_night', label: 'Date night' },
+  { value: 'celebration', label: 'Celebration' },
+  { value: 'other', label: 'Other' },
+]
+export const occasionLabel = r => {
+  const o = OCCASIONS.find(x => x.value === (r.occasion || ''))
+  if (!o?.value) return r.occasion_note || ''
+  return r.occasion_note ? `${o.label}: ${r.occasion_note}` : o.label
+}

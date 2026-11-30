@@ -45,7 +45,7 @@ export function DirectoryPage({ ctx, onClose }) {
               <span className="avatar">{initials(p)}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <b>{lf(p)}</b>
-                <span className="note">{[p.phone, p.membership_type || STATUS_NOTE[p.status]].filter(Boolean).join(' · ')}</span>
+                <span className="note">{[can(ctx.role, 'personal') && p.phone, p.membership_type || STATUS_NOTE[p.status]].filter(Boolean).join(' · ')}</span>
               </span>
               {p.allergens?.length > 0 && <span className="chip warn">{p.allergens.join(', ')}</span>}
               <span className="numtag">{p.member_number ? `#${p.member_number}` : STATUS_NOTE[p.status]}</span>
@@ -63,8 +63,8 @@ export function DirectoryPage({ ctx, onClose }) {
 
 function PersonView({ p, onClose }) {
   const rows = [
-    ['Member #', p.member_number], ['Type', p.membership_type || STATUS_NOTE[p.status]], ['Phone', p.phone], ['Email', p.email],
-    ['Allergies', p.allergens?.join(', ')], ['Birthday', p.birthday], ['Anniversary', p.anniversary], ['Preferences', p.preferences], ['Notes', p.notes],
+    ['Member #', p.member_number], ['Type', p.membership_type || STATUS_NOTE[p.status]],
+    ['Allergies', p.allergens?.join(', ')],
   ].filter(r => r[1])
   return (
     <Sheet title={lf(p)} onClose={onClose}>

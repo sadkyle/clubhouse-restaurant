@@ -94,7 +94,7 @@ export default function App() {
       if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty', flags: { bread: false, wine: false, touch: false } })
     }
   }
-  const pillProps = { diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
+  const pillProps = { role,  diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
   const tableOf = (rk, tid) => rooms.find(r => r.key === rk)?.tables.find(t => t.id === tid)
 
   const pickDate = () => dateInput.current?.showPicker?.() ?? dateInput.current?.click()

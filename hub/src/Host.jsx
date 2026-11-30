@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
 import { lastFirst } from './lib/names.js'
+import { occasionLabel } from './lib/rules.js'
+import { can } from './lib/service.js'
 
 
 // v10 list categories.
@@ -23,7 +25,7 @@ export function partyPeople(r, diners, people) {
 }
 
 // v10's line-one markers: allergy, birthday, anniversary, alert, note.
-function markers(r, ppl, date) {
+function markers(r, ppl, date, personal) {
   const out = []
   const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
   if (allergens.length) out.push({ cls: 'mk-allergy', title: 'Allergy: ' + allergens.join(', ') })
@@ -31,17 +33,18 @@ function markers(r, ppl, date) {
     const b = dayFlag(p.birthday, date), a = dayFlag(p.anniversary, date)
     if (b) out.push({ cls: 'mk-bday' + (b === 'today' ? ' today' : ''), title: `${p.first_name}'s birthday ${b === 'today' ? 'today' : b}` })
     if (a) out.push({ cls: 'mk-anniv' + (a === 'today' ? ' today' : ''), title: `Anniversary ${a === 'today' ? 'today' : a}` })
-    if (p.alert) out.push({ cls: 'mk-alert', title: `Alert: ${p.alert}` })
+    if (personal && p.alert) out.push({ cls: 'mk-alert', title: `Alert: ${p.alert}` })
   }
+  if (r.occasion || r.occasion_note) out.push({ cls: 'mk-occ', title: occasionLabel(r) })
   if (r.notes) out.push({ cls: 'mk-note', title: r.notes })
   return out
 }
 
-export function ResPill({ r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick }) {
+export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick }) {
   const list = diners.filter(d => d.reservation_id === r.id)
   const names = list.length ? list.map(d => (d.person_id ? lf(d.name) : d.name)) : [lf(r.name)]
   const ppl = partyPeople(r, diners, people)
-  const mks = markers(r, ppl, date)
+  const mks = markers(r, ppl, date, can(role, 'personal'))
   const room = rooms.find(x => x.key === r.room)
   const srv = serverOf(r)
   const isWait = r.status === 'waitlist'

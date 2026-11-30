@@ -24,10 +24,8 @@ export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew,
         <div className="results">
           {hits.map(p => (
             <button type="button" key={p.id} onClick={() => pick(p)}>
-              <b style={{ fontFamily: 'var(--serif)' }}>{fullName(p)}</b>
-              <span className="note">{[p.phone, STATUS_NOTE[p.status]].filter(Boolean).join(' · ')}</span>
-              {p.allergens?.length > 0 && <span className="chip warn">{p.allergens.join(', ')}</span>}
-              <span className="numtag">{p.member_number ? `#${p.member_number}` : 'Guest'}</span>
+              <b style={{ fontFamily: 'var(--serif)' }}>{p.last_name}{p.first_name ? ', ' + p.first_name : ''}</b>
+              <span className="numtag">{p.member_number ? `#${p.member_number}` : STATUS_NOTE[p.status]}</span>
             </button>
           ))}
           {allowNew && !onType && <button type="button" className="usetyped" onClick={() => pick({ name: typed })}>Add “{typed}” as guest</button>}

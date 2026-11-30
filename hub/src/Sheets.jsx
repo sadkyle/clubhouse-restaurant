@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react'
 import { Sheet, Field, Stepper, Opts, Switch, PinSheet } from './ui.jsx'
 import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
 import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
-import { fullName, expectedEnd } from './lib/rules.js'
+import { fullName, expectedEnd, occasionLabel } from './lib/rules.js'
 import { partyPeople } from './Host.jsx'
 import { DinerList } from './Booking.jsx'
 import { lastFirst } from './lib/names.js'
@@ -26,7 +26,10 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
   const room = rooms.find(x => x.key === r.room)
   const srv = serverOf(r)
   const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
-  const alerts = ppl.filter(p => p.alert)
+  const personal = can(role, 'personal')
+  const alerts = personal ? ppl.filter(p => p.alert) : []
+  const prefs = personal && lead?.preferences, mnotes = personal && lead?.notes
+  const occ = occasionLabel(r)
   const marks = ppl.flatMap(p => [dayFlag(p.birthday, date) && `${p.first_name}'s birthday ${dayFlag(p.birthday, date) === 'today' ? 'today' : dayFlag(p.birthday, date)}`, dayFlag(p.anniversary, date) && `Anniversary ${dayFlag(p.anniversary, date) === 'today' ? 'today' : dayFlag(p.anniversary, date)}`]).filter(Boolean)
   const end = expectedEnd(r, settings)
   const st = r.status
@@ -68,11 +71,12 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
         </div>
         {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
         {alerts.map(p => <div key={p.id} className="allergy"><small>ALERT · {fullName(p).toUpperCase()}</small><b>{p.alert}</b></div>)}
-        {(r.notes || lead?.notes || lead?.preferences) && (
+        {(occ || r.notes || prefs || mnotes) && (
           <div className="notesbox">
+            {occ && <div><small>Occasion</small><div>{occ}</div></div>}
             {r.notes && <div><small>Reservation notes</small><div>{r.notes}</div></div>}
-            {lead?.preferences && <div><small>Member preferences</small><div>{lead.preferences}</div></div>}
-            {lead?.notes && <div><small>Member notes</small><div>{lead.notes}</div></div>}
+            {prefs && <div><small>Member preferences</small><div>{lead.preferences}</div></div>}
+            {mnotes && <div><small>Member notes</small><div>{lead.notes}</div></div>}
           </div>
         )}
         <DinerList diners={shown} party={r.party_size}
@@ -86,7 +90,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
           </div>}
         </div>
         {end && <div className="note">Expected out {fmtTime(fromMin(end))}</div>}
-        {(r.phone || r.email || r.approved_by) && <div className="note">{[r.phone && <a key="p" href={`tel:${r.phone}`}>{r.phone}</a>, r.email, r.approved_by && `Approved: ${r.approved_by}`].filter(Boolean).map((x, i) => <Fragment key={i}>{i ? ' · ' : ''}{x}</Fragment>)}</div>}
+        {((personal && (r.phone || r.email)) || r.approved_by) && <div className="note">{[personal && r.phone && <a key="p" href={`tel:${r.phone}`}>{r.phone}</a>, personal && r.email, r.approved_by && `Approved: ${r.approved_by}`].filter(Boolean).map((x, i) => <Fragment key={i}>{i ? ' · ' : ''}{x}</Fragment>)}</div>}
 
         {seatable && <div className="row nowrap">
           <button className="btn big partial" style={{ flex: 1 }} onClick={() => setConfirm('partial')} disabled={r.party_size < 2}>Partially seat</button>
