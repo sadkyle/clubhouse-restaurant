@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDay, actions } from './lib/store.js'
 import { roomState } from './lib/floor.js'
-import { today, addDays, fmtDate, fmtTime, closedReason, currentMeal } from './lib/time.js'
+import { today, addDays, fmtDate, fmtTime, closedReason, currentMeal, setClock24 } from './lib/time.js'
 import { ROLES, can, tableStatus } from './lib/service.js'
 import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
-import { NewReservationWizard, ResForm, WaitlistSheet, WalkinSheet, AddChooser } from './Booking.jsx'
+import { ResForm, AddChooser } from './Booking.jsx'
+import { BookingModal } from './BookingModal.jsx'
 import { ReservationSheet, TableQuickSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
@@ -34,9 +35,27 @@ export default function App() {
   const [menu, setMenu] = useState(false)
   const [unlocked, setUnlocked] = useState(() => { try { return sessionStorage.getItem('hub.unlocked') === '1' } catch { return false } })
   const dateInput = useRef(null)
+  const [listW, setListW] = useLocal('hub.listW', 400)
+  const [listOpen, setListOpen] = useLocal('hub.listOpen', true)
+  const [hdrH, setHdrH] = useLocal('hub.hdrH', 52)
+  const [hdrOpen, setHdrOpen] = useLocal('hub.hdrOpen', true)
+
+  // Roll the service date over at midnight when it was showing today.
+  const lastToday = useRef(today())
+  useEffect(() => {
+    const tick = () => {
+      const t = today()
+      if (t !== lastToday.current) { const prev = lastToday.current; lastToday.current = t; setDate(d => (d === prev ? t : d)); setMeal(null) }
+    }
+    const id = setInterval(tick, 20000)
+    const vis = () => document.visibilityState === 'visible' && tick()
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis) }
+  }, [])
 
   const act = useMemo(() => actions(day.reload), [day.reload])
   const settings = day.settings || {}
+  setClock24(settings.clock24)
   const meal = mealPick || (day.settings ? (date === today() ? currentMeal(settings) : 'dinner') : 'dinner')
   const rooms = day.floor?.rooms || []
   const roomStates = useMemo(() => Object.fromEntries(rooms.map(r => [r.key, roomState(r, { events: day.events, roomDays: day.roomDays, settings })])), [rooms, day.events, day.roomDays, settings])
@@ -65,6 +84,7 @@ export default function App() {
   const sheetRes = sheet?.kind === 'res' && day.reservations.find(r => r.id === sheet.id)
   const serviceBar = () => (
     <div className="servicebar hide-sm">
+      <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
       <div className="datenav">
         <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
         <button className="mid" onClick={pickDate}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
@@ -103,7 +123,6 @@ export default function App() {
       <div className="listhd">
         <div><h3>{meal === 'lunch' ? 'Lunch' : 'Dinner'} service</h3><div className="note">{active} active</div></div>
         <div className="row nowrap" style={{ gap: 6 }}>
-          <button className="btn sm" onClick={() => open({ kind: 'notes' })}>Day notes{day.notes.length ? ` (${day.notes.length})` : ''}</button>
           <button className="btn sm hide-sm" onClick={() => window.print()}>Print</button>
         </div>
       </div>
@@ -131,8 +150,8 @@ export default function App() {
 
   const showView = page === 'host' ? view : null
   return (
-    <div className="app">
-      <header className="hdr">
+    <div className="app" style={{ '--hdr': (hdrOpen ? hdrH : 0) + 'px', '--listw': listW + 'px' }}>
+      {hdrOpen && <header className="hdr">
         <span className="brand">Clubhouse</span>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
         <input ref={dateInput} type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
@@ -151,9 +170,12 @@ export default function App() {
           </select>
         </label>
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
-        <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Day notes">Notes{day.notes.length ? <i className="hdot" /> : null}</button>
+        <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Notes">Notes{day.notes.length ? <i className="hdot green" /> : null}</button>
         <button className="hbtn icon show-sm" onClick={() => setMenu(true)} aria-label="More">⋯</button>
-      </header>
+      </header>}
+      <Grip dir="row" className={'hdrgrip hide-sm' + (hdrOpen ? '' : ' shut')} value={hdrH} min={40} max={76}
+        onChange={v => { setHdrH(v); if (!hdrOpen) setHdrOpen(true) }} onCollapse={() => { setHdrH(52); setHdrOpen(false) }} collapseBelow={30}
+        button={<button className="gripbtn" onClick={() => setHdrOpen(!hdrOpen)} aria-label={hdrOpen ? 'Hide header' : 'Show header'}>{hdrOpen ? '▴' : '▾'}</button>} />
       <div className="mobdate show-flex-sm">
         <div className="datenav">
           <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
@@ -180,8 +202,11 @@ export default function App() {
         <div className="body col">{serviceBar()}{showView === 'kitchen' ? <KitchenView ctx={ctx} act={act} onOpen={openRes} /> : <SommView ctx={ctx} act={act} onOpen={openRes} />}</div>
       )}
       {page === 'host' && ['split', 'list', 'floor'].includes(showView) && (
-        <div className={`body v-${showView} m-${mtab}`}>
+        <div className={`body v-${showView} m-${mtab}` + (listOpen ? '' : ' listshut')}>
           {listCol}
+          {showView === 'split' && <Grip dir="col" className={'splitter hide-sm' + (listOpen ? '' : ' shut')} value={listW} min={260} max={720}
+            onChange={v => { setListW(v); if (!listOpen) setListOpen(true) }} onCollapse={() => setListOpen(false)} collapseBelow={180}
+            button={<button className="gripbtn" onClick={() => setListOpen(!listOpen)} aria-label={listOpen ? 'Hide reservation list' : 'Show reservation list'}>{listOpen ? '‹' : '›'}</button>} />}
           {floorCol}
           <PrintSheet date={date} meal={meal} list={live} rooms={rooms} serverOf={serverOf} />
         </div>
@@ -196,13 +221,13 @@ export default function App() {
       )}
 
       {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: {} } : { kind: k })} />}
-      {sheet?.kind === 'wizard' && <NewReservationWizard ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
+      {sheet?.kind === 'wizard' && <BookingModal mode="reservation" ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}
         onWalkin={sheet.fromTable && date === today() ? () => open({ kind: 'walkin', preset: { room: sheet.fromTable.room, tables: [sheet.fromTable.table] } }) : undefined} />}
-      {sheet?.kind === 'waitlist' && <WaitlistSheet ctx={ctx} act={act} onClose={close} onSaved={close} />}
-      {sheet?.kind === 'walkin' && <WalkinSheet ctx={ctx} act={act} preset={sheet.preset} onClose={close} onSaved={close} />}
-      {sheetRes && <ReservationSheet key={sheetRes.id + sheetRes.status} r={sheetRes} ctx={ctx} act={act} startSeat={sheet.seat} onClose={close} onEdit={r => open({ kind: 'form', initial: r })} />}
+      {sheet?.kind === 'waitlist' && <BookingModal mode="waitlist" ctx={ctx} act={act} onClose={close} onSaved={close} />}
+      {sheet?.kind === 'walkin' && <BookingModal mode="walkin" ctx={ctx} act={act} preset={sheet.preset} onClose={close} onSaved={close} />}
+      {sheetRes && <ReservationSheet key={sheetRes.id} r={sheetRes} ctx={ctx} act={act} startSeat={sheet.seat} onClose={close} onEdit={r => open({ kind: 'form', initial: r })} />}
       {sheet?.kind === 'quick' && (() => {
         const rm = rooms.find(r => r.key === sheet.room), t = tableOf(sheet.room, sheet.table)
         const s = tableStatus(rm.key, t.id, { ...ctx, roomOpen: true })
@@ -257,4 +282,29 @@ function PrintSheet({ date, meal, list, rooms, serverOf }) {
       </table>
     </div>
   )
+}
+
+// Drag handle for the header height (row) or the list width (col). Dragging past collapseBelow collapses.
+function Grip({ dir, className, value, min, max, onChange, onCollapse, collapseBelow, button }) {
+  const start = useRef(null)
+  const down = e => {
+    if (e.target.closest('.gripbtn')) return
+    start.current = { p: dir === 'row' ? e.clientY : e.clientX, v: value }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    document.body.classList.add('dragging')
+  }
+  const move = e => {
+    if (!start.current) return
+    const raw = start.current.v + ((dir === 'row' ? e.clientY : e.clientX) - start.current.p)
+    if (raw < collapseBelow) return
+    onChange(Math.max(min, Math.min(max, Math.round(raw))))
+  }
+  const up = e => {
+    if (!start.current) return
+    const raw = start.current.v + ((dir === 'row' ? e.clientY : e.clientX) - start.current.p)
+    start.current = null
+    document.body.classList.remove('dragging')
+    if (raw < collapseBelow) onCollapse()
+  }
+  return <div className={className} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="separator" aria-orientation={dir === 'row' ? 'horizontal' : 'vertical'}>{button}</div>
 }

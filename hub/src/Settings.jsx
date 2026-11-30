@@ -55,6 +55,7 @@ export function SettingsPage({ ctx, act, onClose }) {
             <Field label="Last seating"><input className="in" type="time" value={s.lastSeating} onChange={e => set({ lastSeating: e.target.value })} /></Field>
             <Field label="Booking interval (minutes)"><input className="in" type="number" min="5" step="5" value={s.slotMinutes} onChange={e => set({ slotMinutes: num(e.target.value) || 15 })} /></Field>
           </div>
+          <div className="toggle" style={{ marginTop: 10 }}><span>24-hour clock</span><Switch on={!!s.clock24} label="24-hour clock" onChange={v => set({ clock24: v })} /></div>
         </div>
 
         <div className="panel">

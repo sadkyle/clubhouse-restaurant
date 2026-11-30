@@ -10,12 +10,18 @@ export const toMin = t => { if (!t) return 0; const [h, m] = t.slice(0, 5).split
 export const fromMin = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`
 export const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() }
 
+// 24-hour display, set from Settings by the app shell.
+let clock24 = false
+export const setClock24 = v => { clock24 = !!v }
+export const isClock24 = () => clock24
+
 export function fmtTime(t) {
   const m = toMin(t), h = Math.floor(m / 60), mm = m % 60
+  if (clock24) return `${pad(h)}:${pad(mm)}`
   return `${((h + 11) % 12) + 1}:${pad(mm)} ${h < 12 ? 'AM' : 'PM'}`
 }
 // Compact form for labels: 6:00pm
-export const fmtShort = t => fmtTime(t).replace(' ', '').toLowerCase()
+export const fmtShort = t => clock24 ? fmtTime(t) : fmtTime(t).replace(' ', '').toLowerCase()
 
 export function fmtDate(s, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
   return parseYmd(s).toLocaleDateString(undefined, opts)

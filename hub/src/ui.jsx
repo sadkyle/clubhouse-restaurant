@@ -9,8 +9,8 @@ export function Sheet({ title, sub, onClose, children, footer, wide }) {
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className={'sheet' + (wide ? ' wide' : '')} role="dialog" aria-label={title}>
-        <div className="sheethd">
-          <div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>
+        <div className={'sheethd' + (title ? '' : ' bare')}>
+          {title && <div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>}
           <button className="x" onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className="sheetbody">{children}</div>

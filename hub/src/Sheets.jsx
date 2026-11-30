@@ -52,28 +52,34 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
       </div>
     </Sheet>
   )
-  if (confirm) return <SeatConfirm r={r} mode={confirm} ctx={ctx} act={act} srv={srv} onBack={() => setConfirm(null)} onEdit={() => onEdit(r)} onDone={onClose} />
+  if (confirm) return <SeatConfirm r={r} mode={confirm} ctx={ctx} act={act} srv={srv} onBack={() => (startSeat ? onClose() : setConfirm(null))} onEdit={() => onEdit(r)} onDone={onClose} />
+
+  const bread = (seated || st === 'partial') && r.room && r.tables.some(t => ctx.tableState.find(x => x.room === r.room && x.table_id === t && x.meal === r.meal)?.flags?.bread)
+  const unseat = () => go(async () => {
+    await act.saveReservation({ id: r.id, status: r.kind === 'waitlist' ? 'waitlist' : 'reserved', arrived: 0, seated_at: null })
+    if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: null, flags: { bread: false } })
+  })
+  const where = [room?.name, r.tables.length ? `Table ${r.tables.join(' + ')}` : null].filter(Boolean).join(' · ')
 
   return (
-    <Sheet title="Reservation" sub={`${fmtDate(r.service_date)} · ${r.meal === 'lunch' ? 'Lunch' : 'Dinner'}`} onClose={onClose}>
-      <div className="stack">
+    <Sheet onClose={onClose}>
+      <div className="stack rv">
         <div className="rvhead">
           <div className="rvname">{lastFirst(r.name)}</div>
           <div className="row" style={{ gap: 8 }}>
-            {lead?.membership_type && <span className="chip brass">{lead.membership_type}</span>}
             {r.booking_type === 'reciprocal' && <span className="chip">Reciprocal</span>}
             {r.booking_type === 'guest' && <span className="chip">Guest</span>}
-            <span className="note">{r.kind === 'waitlist' && st === 'waitlist' ? 'Wait list' : fmtTime(r.time)}</span>
-            <span className="note">{st === 'partial' ? `${r.arrived} of ${r.party_size}` : r.party_size} guests</span>
+            <span className="rvmeta">{r.kind === 'waitlist' && st === 'waitlist' ? 'Wait list' : fmtTime(r.time)}</span>
+            <span className="rvmeta">{st === 'partial' ? `${r.arrived} of ${r.party_size}` : r.party_size} guests</span>
             {st !== 'reserved' && <span className={`chip st-${st}`}>{STATUS_LABEL[st]}</span>}
             {marks.map(m => <span key={m} className="chip brass">{m}</span>)}
           </div>
+          {occ && <div className="rvocc">{occ}</div>}
         </div>
         {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
         {alerts.map(p => <div key={p.id} className="allergy"><small>ALERT · {fullName(p).toUpperCase()}</small><b>{p.alert}</b></div>)}
-        {(occ || r.notes || prefs || mnotes) && (
+        {(r.notes || prefs || mnotes) && (
           <div className="notesbox">
-            {occ && <div><small>Occasion</small><div>{occ}</div></div>}
             {r.notes && <div><small>Reservation notes</small><div>{r.notes}</div></div>}
             {prefs && <div><small>Member preferences</small><div>{lead.preferences}</div></div>}
             {mnotes && <div><small>Member notes</small><div>{lead.notes}</div></div>}
@@ -82,26 +88,27 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat }) {
         <DinerList diners={shown} party={r.party_size}
           onAdd={d => saveDiners([...shown, d]).catch(e => setErr(e.message))}
           onRemove={i => saveDiners(shown.filter((_, j) => j !== i)).catch(e => setErr(e.message))} />
-        <div className="strip">
-          {srv ? <div className="row" style={{ flex: 1 }}><span className="srvdot">{srv.initials}</span><b>{srv.name}</b></div> : <div className="note" style={{ flex: 1, fontStyle: 'italic' }}>No server assigned</div>}
-          {(room || r.tables.length > 0) && <div style={{ textAlign: 'right' }}>
-            <div><b>{room?.name}</b>{r.tables.length > 0 && <span className="tpill">{r.tables.join(' + ')}</span>}</div>
-            {r.tables.length > 0 && room && <div className="note">{r.tables.reduce((a, t) => a + (room.tables.find(x => x.id === t)?.seats || 0), 0)} seat table</div>}
-          </div>}
+        <div className="rvline">
+          {where && <b>{where}</b>}
+          <span>{srv ? <><span className="srvdot">{srv.initials}</span>{srv.name}</> : 'No server'}</span>
+          {end && <span>Out {fmtTime(fromMin(end))}</span>}
         </div>
-        {end && <div className="note">Expected out {fmtTime(fromMin(end))}</div>}
         {((personal && (r.phone || r.email)) || r.approved_by) && <div className="note">{[personal && r.phone && <a key="p" href={`tel:${r.phone}`}>{r.phone}</a>, personal && r.email, r.approved_by && `Approved: ${r.approved_by}`].filter(Boolean).map((x, i) => <Fragment key={i}>{i ? ' · ' : ''}{x}</Fragment>)}</div>}
 
-        {seatable && <div className="row nowrap">
-          <button className="btn big partial" style={{ flex: 1 }} onClick={() => setConfirm('partial')} disabled={r.party_size < 2}>Partially seat</button>
-          <button className="btn big primary" style={{ flex: 2 }} onClick={() => setConfirm('seated')}>{st === 'partial' ? 'Seat the rest' : 'Seat'}</button>
+        {seatable && <div className="rvacts">
+          <button className="btn big partial" onClick={() => setConfirm('partial')} disabled={r.party_size < 2}>Partially seat</button>
+          <button className="btn big primary" onClick={() => setConfirm('seated')}>{st === 'partial' ? 'Seat the rest' : 'Seat'}</button>
         </div>}
-        {(seated || st === 'partial') && <button className="btn big finish" disabled={busy} onClick={finish}>Finished</button>}
-        {done && <button className="btn big" disabled={busy} onClick={() => go(() => act.setStatus(r.id, r.kind === 'waitlist' ? 'waitlist' : 'reserved', { finished_at: null }))}>Restore reservation</button>}
-        <div className="row nowrap">
-          {can(role, 'book') && <button className="btn big outline" style={{ flex: 1 }} onClick={() => onEdit(r)}>Edit</button>}
-          {!done && can(role, 'book') && <button className="btn big danger" style={{ flex: 1 }} onClick={() => setAskCancel(true)}>Cancel</button>}
-          {!done && <button className="btn big" style={{ flex: 1 }} disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
+        {(seated || st === 'partial') && <div className="rvacts">
+          {bread && <button className="btn big outline" disabled={busy} onClick={() => go(() => act.clearTables(r.service_date, r.meal, r.room, r.tables, ['bread']))}>Bread served</button>}
+          <button className="btn big finish" disabled={busy} onClick={finish}>Finished</button>
+        </div>}
+        {done && <div className="rvacts"><button className="btn big" disabled={busy} onClick={() => go(() => act.setStatus(r.id, r.kind === 'waitlist' ? 'waitlist' : 'reserved', { finished_at: null }))}>Restore reservation</button></div>}
+        <div className="rvsmall">
+          {can(role, 'book') && <button className="btn sm" onClick={() => onEdit(r)}>Edit</button>}
+          {(seated || st === 'partial') && <button className="btn sm" disabled={busy} onClick={unseat}>Unseat</button>}
+          {!done && can(role, 'book') && <button className="btn sm danger" onClick={() => setAskCancel(true)}>Cancel</button>}
+          {!done && <button className="btn sm" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
         </div>
         {err && <div className="err">{err}</div>}
       </div>
@@ -142,12 +149,12 @@ function SeatConfirm({ r, mode, ctx, act, srv, onBack, onEdit, onDone }) {
       </>}>
       <div className="stack">
         <div className="rvname" style={{ textAlign: 'center' }}>{lastFirst(r.name)}</div>
-        <div className="summary">
-          <div><span>In</span><b>{roomObj?.name || 'No area assigned'}</b></div>
-          <div><span>At</span><b>{tables.length ? `Table ${tables.join(' + ')}` : 'No table assigned'}</b>{!picking && <button className="btn sm" style={{ marginLeft: 'auto' }} onClick={() => setPicking(true)}>Change</button>}</div>
-          <div><span>With</span><b>{srv?.name || 'No server assigned'}</b></div>
-          <div><span>Party of</span><b>{r.party_size} guests</b></div>
-          {partial && <div><span>Arrived</span><Stepper value={arrived} min={1} max={r.party_size - 1} onChange={setArrived} /></div>}
+        <div className="seatwhere">
+          <div className="sw-room">{roomObj?.name || 'No room assigned'}</div>
+          <div className="sw-table">{tables.length ? `Table ${tables.join(' + ')}` : 'No table assigned'}</div>
+          <div className="sw-srv">{srv?.name || 'No server'}</div>
+          {!picking && <button className="linkbtn" onClick={() => setPicking(true)}>Change table</button>}
+          {partial && <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}><span className="lbl" style={{ margin: 0 }}>Arrived</span><Stepper value={arrived} min={1} max={r.party_size - 1} onChange={setArrived} /></div>}
         </div>
         {picking && (
           <div className="stack" style={{ gap: 8 }}>

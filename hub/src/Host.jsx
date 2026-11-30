@@ -68,11 +68,9 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
           <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
         </div>
       </button>
-      {(isWait || isSeated) && (
+      {isWait && (
         <div className="quick">
           {isWait && <><button onClick={e => quick(e, 'reserve')}>Reserve</button><button onClick={e => quick(e, 'seat')}>Seat now</button></>}
-          {isSeated && needsBread && <button className="q-bread" onClick={e => quick(e, 'bread')}>Bread served</button>}
-          {isSeated && <button onClick={e => quick(e, 'finish')}>Finished</button>}
         </div>
       )}
     </div>
