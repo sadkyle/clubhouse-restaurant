@@ -119,7 +119,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
           </div>
         )}
         <DinerList diners={shown} party={r.party_size} family={family} onOpen={d => setProfile(d.person || { id: d.person_id, first_name: d.name })}
-          onAdd={d => saveDiners([...shown, d]).catch(e => setErr(e.message))}
+          onAdd={d => saveDiners([...shown, d]).then(() => shown.length + 1 > r.party_size && act.saveReservation({ id: r.id, party_size: shown.length + 1 })).catch(e => setErr(e.message))}
           onRemove={i => saveDiners(shown.filter((_, j) => j !== i)).catch(e => setErr(e.message))} />
         <div className="rvwhere">
           <button onClick={() => can(role, 'book') && onEdit(r)}>{room?.name || 'No room'}</button>

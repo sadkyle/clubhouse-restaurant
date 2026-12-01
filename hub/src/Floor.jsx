@@ -1,9 +1,10 @@
 // Draws a room the way T's Tables does (same walls, tables, chairs, fixtures, labels),
 // with each table's service status shown on the tabletop.
 import { tableStatus } from './lib/service.js'
+import { fmtShort } from './lib/time.js'
 import { roomPath, tinfo, isRound, isSvc, seatSlots, comboChairs, chairCounts, seatNum, fitLabel, textBox, CHAIR_W, CHAIR_D, GAP, WEIGHTS, clamp } from './lib/tdraw.js'
 
-const PAD = 36
+const PAD = 22
 
 export function FloorMap({ room, state, ctx, types, onTable, highlight = [] }) {
   const closed = !state.open
@@ -53,6 +54,7 @@ function Table({ t, types, s, hl, onClick }) {
   const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (hl ? ' hl' : '') }
   // Name tag under the table when it's reserved or sat, in T's guest box style.
   const tag = s?.res && (st === 'sat' || st === 'reserved') ? s.res.name.split(' ').slice(-1)[0] : ''
+  const tag2 = tag ? `${s.res.party_size} at ${fmtShort(s.res.time)}` : ''
   const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 13
   return (
     <g className={'item table' + (svc ? ' svc' : '') + (onClick ? ' live' : '')} onClick={onClick}
@@ -75,8 +77,9 @@ function Table({ t, types, s, hl, onClick }) {
       </g>
       {tag && (
         <g transform={`translate(${t.x} ${t.y + tagY})`}>
-          <rect className={`gbr ts-${st}`} x={-(tag.length * 5.6 + 10) / 2} y="-8" width={tag.length * 5.6 + 10} height="16" rx="3" />
-          <text className="gbt" textAnchor="middle" fontSize="9.5">{tag}</text>
+          <rect className={`gbr ts-${st}`} x={-(Math.max(tag.length, tag2.length) * 6 + 12) / 2} y="-9" width={Math.max(tag.length, tag2.length) * 6 + 12} height="27" rx="3" />
+          <text className="gbt" textAnchor="middle" fontSize="10.5" y="1">{tag}</text>
+          <text className="gbt sub" textAnchor="middle" fontSize="9" y="13">{tag2}</text>
         </g>
       )}
     </g>

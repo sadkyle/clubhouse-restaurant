@@ -275,7 +275,7 @@ export function DinerList({ diners, party, onAdd, onRemove, lockFirst, onOpen, f
       ))}
       {adding && <div style={{ padding: '6px 10px' }}>
         {fam.length > 0 && <FamilyChips family={fam} onPick={p => { onAdd(dinerOf(p)); setAdding(false) }} />}
-        <PersonPicker allowNew autoFocus placeholder="Search member or type guest name" onPick={p => { onAdd(p.id ? dinerOf(p) : { name: p.name }); setAdding(false) }} />
+        <PersonPicker allowNew autoFocus exclude={[...ids]} placeholder="Search member or type guest name" onPick={p => { onAdd(p.id ? dinerOf(p) : { name: p.name }); setAdding(false) }} />
       </div>}
     </div>
   )

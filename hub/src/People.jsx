@@ -5,7 +5,7 @@ import { fullName, firstName } from './lib/rules.js'
 export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account', family: 'Family' }
 
 // Search the guest book. allowNew offers the typed name as-is; onAddNew offers v10's "Add new guest" form.
-export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType, onDraft, bad, aria }) {
+export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType, onDraft, bad, aria, exclude = [] }) {
   const [q, setQ] = useState(value || '')
   const [hits, setHits] = useState([])
   const [open, setOpen] = useState(false)
@@ -23,7 +23,7 @@ export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew,
       {open && typed.length >= 2 && (
         <div className="results" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}>
           {hits.map(p => (
-            <button type="button" key={p.id} onClick={() => pick(p)}>
+            <button type="button" key={p.id} className={exclude.includes(p.id) ? 'taken' : ''} disabled={exclude.includes(p.id)} onClick={() => pick(p)}>
               <b style={{ fontFamily: 'var(--serif)' }}>{p.last_name}{firstName(p) ? ', ' + firstName(p) : ''}</b>
               <span className="numtag">{p.member_number ? `#${p.member_number}` : STATUS_NOTE[p.status]}</span>
             </button>

@@ -40,6 +40,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [draft, setDraft] = useState('')
   const [extra, setExtra] = useState([])
   const [party, setParty] = useState(preset.party_size || 2)
+  const [partyWas, setPartyWas] = useState(null)   // party size before diners raised it
   const [date, setDate] = useState(isRes ? preset.date || ctx.date : today())
   const [time, setTime] = useState(isRes ? '' : fromMin(Math.floor(nowMin() / 5) * 5))
   const [room, setRoom] = useState(preset.room || '')
@@ -79,6 +80,9 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const leadName = lead ? (lead.id ? fullName(lead) : lead.name) : ''
   const diners = [lead && (lead.id ? { name: leadName, person_id: lead.id, person: lead } : { name: leadName }), ...extra].filter(Boolean)
   const people = uniq([lead?.id && lead, ...extra.map(d => d.person)])
+  useEffect(() => {
+    if (diners.length > party) { if (partyWas === null) setPartyWas(party); setParty(diners.length) }
+  }, [diners.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const pdiet = partyDiet(people)
   const allergens = pdiet.allergies
   const roomObj = rooms.find(r => r.key === room)
@@ -330,7 +334,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               </>}
               {mode !== 'waitlist' && (
                 <div className="diners compact">
-                  <div className="dhd"><span className="lbl" style={{ margin: 0 }}>Add diners</span></div>
+                  <div className="dhd"><span className="lbl" style={{ margin: 0 }}>Add diners</span>{partyWas !== null && partyWas !== party && <span className="partybump">Party {partyWas} → {party}</span>}</div>
                   {extra.map((d, i) => (
                     <div className="drow" key={i}>
                       <span className="nm">{d.person_id ? lastFirst(d.person ? fullName(d.person) : d.name) : d.name}</span>
@@ -345,7 +349,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                       const fam = family.filter(p => !ids.has(p.id))
                       return fam.length > 0 && <FamilyChips family={fam} onPick={p => setExtra(x => [...x, dinerOf(p)])} />
                     })()}
-                    <PersonPicker allowNew aria="Add a diner" onPick={p => setExtra(x => [...x, p.id ? dinerOf(p) : { name: p.name }])} />
+                    <PersonPicker allowNew aria="Add a diner" exclude={diners.map(d => d.person_id).filter(Boolean)} onPick={p => setExtra(x => [...x, p.id ? dinerOf(p) : { name: p.name }])} />
                   </div>
                 </div>
               )}
