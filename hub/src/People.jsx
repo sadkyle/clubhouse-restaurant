@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { searchPeople } from './lib/store.js'
 import { fullName } from './lib/rules.js'
 
-export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account' }
+export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account', family: 'Family' }
 
 // Search the guest book. allowNew offers the typed name as-is; onAddNew offers v10's "Add new guest" form.
 export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType, onDraft, bad }) {

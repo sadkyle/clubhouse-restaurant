@@ -254,21 +254,42 @@ function NewGuest({ initialName, status, sponsor, onCancel, onDone }) {
 }
 
 // v10's Diners card: count against party size, add by search or typed name, remove with ×.
-export function DinerList({ diners, party, onAdd, onRemove, lockFirst }) {
+export function DinerList({ diners, party, onAdd, onRemove, lockFirst, onOpen, family = [] }) {
   const [adding, setAdding] = useState(false)
+  const ids = new Set(diners.map(d => d.person_id).filter(Boolean))
+  const fam = family.filter(p => !ids.has(p.id))
   return (
     <div className="diners compact">
       <div className="dhd"><span className="lbl" style={{ margin: 0 }}>Diners {diners.length}/{party}</span>
         <button className="linkbtn" aria-label={adding ? 'Cancel adding' : 'Add diner'} onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : '+ Add'}</button></div>
       {diners.map((d, i) => (
         <div className="drow" key={i}>
-          <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>
+          {d.person_id && onOpen
+            ? <button className="nm namebtn" onClick={() => onOpen(d)}>{lastFirst(d.name)}</button>
+            : <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>}
           {d.person?.member_number && <span className="note">#{d.person.member_number}</span>}
           {d.person?.allergens?.length > 0 && <span className="chip warn">{d.person.allergens.join(', ')}</span>}
           {!(lockFirst && i === 0) && diners.length > 1 && <button className="x" aria-label={`Remove ${d.name}`} onClick={() => onRemove(i)}>×</button>}
         </div>
       ))}
-      {adding && <div style={{ padding: '6px 10px' }}><PersonPicker allowNew autoFocus placeholder="Search member or type guest name" onPick={p => { onAdd(p.id ? { name: fullName(p), person_id: p.id, person: p } : { name: p.name }); setAdding(false) }} /></div>}
+      {adding && <div style={{ padding: '6px 10px' }}>
+        {fam.length > 0 && <FamilyChips family={fam} onPick={p => { onAdd(dinerOf(p)); setAdding(false) }} />}
+        <PersonPicker allowNew autoFocus placeholder="Search member or type guest name" onPick={p => { onAdd(p.id ? dinerOf(p) : { name: p.name }); setAdding(false) }} />
+      </div>}
+    </div>
+  )
+}
+
+export const dinerOf = p => ({ name: fullName(p), person_id: p.id, person: p })
+
+export function FamilyChips({ family, onPick }) {
+  return (
+    <div className="famchips" aria-label="Family">
+      {family.map(p => (
+        <button key={p.id} className="famchip" onClick={() => onPick(p)}>
+          + {p.first_name}{p.allergens?.length ? <i className="dot-allergy" title={p.allergens.join(', ')} /> : null}
+        </button>
+      ))}
     </div>
   )
 }

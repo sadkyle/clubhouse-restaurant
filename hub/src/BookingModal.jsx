@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sheet, Field, PinSheet, Stepper, useDragBox } from './ui.jsx'
 import { FloorMap } from './Floor.jsx'
-import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch } from './Booking.jsx'
+import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch, FamilyChips, dinerOf } from './Booking.jsx'
+import { loadFamily } from './Profile.jsx'
 import { PersonPicker } from './People.jsx'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, nowMin, fromMin, toMin, today, addDays, isClock24 } from './lib/time.js'
 import { fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
@@ -48,6 +49,13 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [partialAsk, setPartialAsk] = useState(null)
   const [tabOpen, setTabOpen] = useState(false)
   const drag = useDragBox()
+  const [family, setFamily] = useState([])
+  useEffect(() => {
+    let live = true
+    setFamily([])
+    if (lead?.id) loadFamily(lead).then(f => { if (live) setFamily(f.filter(x => x.id !== lead.id)) }).catch(() => {})
+    return () => { live = false }
+  }, [lead?.id])
   const [occNote, setOccNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -312,6 +320,11 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                   ))}
                 </div>
               )}
+              {mode !== 'waitlist' && diners.length < party && (() => {
+                const ids = new Set(diners.map(d => d.person_id))
+                const fam = family.filter(p => !ids.has(p.id))
+                return fam.length > 0 && <FamilyChips family={fam} onPick={p => { setExtra(x => [...x, dinerOf(p)]); if (slots2) setSlots2(n => Math.max(0, n - 1)) }} />
+              })()}
               {mode !== 'waitlist' && diners.length < party && !slots2 && <button className="btn adddiners" onClick={() => setSlots2(party - diners.length)}>Add diners</button>}
               <Issues list={issues.filter(i => !(i.key === 'cap' && capOk === time))} />
             </div>

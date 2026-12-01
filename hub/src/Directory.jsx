@@ -1,10 +1,9 @@
 // v10 directory: search members and guests by name, member number or type; open a profile.
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { res, must } from './lib/supabase.js'
-import { PersonSheet } from './Sheets.jsx'
+import { ProfileSheet } from './Profile.jsx'
 import { STATUS_NOTE } from './People.jsx'
 import { can } from './lib/service.js'
-import { Sheet } from './ui.jsx'
 
 const lf = p => `${p.last_name}${p.first_name ? ', ' + p.first_name : ''}`
 const initials = p => `${(p.first_name || '')[0] || ''}${(p.last_name || '')[0] || ''}`.toUpperCase()
@@ -54,21 +53,8 @@ export function DirectoryPage({ ctx, onClose }) {
           {!rows.length && <div className="emptycard">No matching members</div>}
         </div>
       </div>
-      {open && (can(ctx.role, 'editPeople')
-        ? <PersonSheet person={open} rooms={ctx.rooms} onClose={() => setOpen(null)} onSaved={() => { setTick(tick + 1); ctx.reload() }} />
-        : <PersonView p={open} onClose={() => setOpen(null)} />)}
+      {open && <ProfileSheet person={open} ctx={ctx} onClose={() => setOpen(null)} onChanged={() => { setTick(t => t + 1); ctx.reload() }} />}
     </div>
   )
 }
 
-function PersonView({ p, onClose }) {
-  const rows = [
-    ['Member #', p.member_number], ['Type', p.membership_type || STATUS_NOTE[p.status]],
-    ['Allergies', p.allergens?.join(', ')],
-  ].filter(r => r[1])
-  return (
-    <Sheet title={lf(p)} onClose={onClose}>
-      <dl className="kv">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd style={k === 'Allergies' ? { color: 'var(--red)', fontWeight: 600 } : undefined}>{v}</dd></Fragment>)}</dl>
-    </Sheet>
-  )
-}

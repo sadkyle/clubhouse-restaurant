@@ -1,10 +1,11 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Sheet, Field, Stepper, Opts, Switch, PinSheet } from './ui.jsx'
 import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
 import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
 import { fullName, expectedEnd, occasionLabel } from './lib/rules.js'
 import { partyPeople } from './Host.jsx'
 import { DinerList } from './Booking.jsx'
+import { ProfileSheet, loadFamily } from './Profile.jsx'
 import { lastFirst } from './lib/names.js'
 import { res, must } from './lib/supabase.js'
 
@@ -23,6 +24,13 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const [confirm, setConfirm] = useState(startSeat ? 'seated' : null)     // 'seated' | 'partial'
   const [askCancel, setAskCancel] = useState(false)
   const [pickSrv, setPickSrv] = useState(false)
+  const [profile, setProfile] = useState(null)
+  const [family, setFamily] = useState([])
+  useEffect(() => {
+    let live = true
+    if (lead?.id) loadFamily(lead).then(f => { if (live) setFamily(f) }).catch(() => {})
+    return () => { live = false }
+  }, [lead?.id])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const list = diners.filter(d => d.reservation_id === r.id).map(d => ({ ...d, person: people[d.person_id] }))
@@ -32,7 +40,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
   const personal = can(role, 'personal')
   const alerts = personal ? ppl.filter(p => p.alert) : []
-  const prefs = personal && lead?.preferences, mnotes = personal && lead?.notes
+  const prefs = lead?.preferences, mnotes = personal && lead?.notes
   const occ = occasionLabel(r)
   const marks = ppl.flatMap(p => [dayFlag(p.birthday, date) && `${p.first_name}'s birthday ${dayFlag(p.birthday, date) === 'today' ? 'today' : dayFlag(p.birthday, date)}`, dayFlag(p.anniversary, date) && `Anniversary ${dayFlag(p.anniversary, date) === 'today' ? 'today' : dayFlag(p.anniversary, date)}`]).filter(Boolean)
   const end = expectedEnd(r, settings)
@@ -107,7 +115,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
             {mnotes && <div><small>Member notes</small><div>{lead.notes}</div></div>}
           </div>
         )}
-        <DinerList diners={shown} party={r.party_size}
+        <DinerList diners={shown} party={r.party_size} family={family} onOpen={d => setProfile(d.person || { id: d.person_id, first_name: d.name })}
           onAdd={d => saveDiners([...shown, d]).catch(e => setErr(e.message))}
           onRemove={i => saveDiners(shown.filter((_, j) => j !== i)).catch(e => setErr(e.message))} />
         <div className="rvwhere">
@@ -152,6 +160,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
         </div>
         {err && <div className="err">{err}</div>}
       </div>
+      {profile && <ProfileSheet person={profile} ctx={ctx} onClose={() => setProfile(null)} onChanged={() => { ctx.reload?.(); if (lead?.id) loadFamily(lead).then(setFamily).catch(() => {}) }} />}
       {askCancel && (
         <Sheet title="Cancel this reservation?" sub={`${lastFirst(r.name)} · ${fmtTime(r.time)}`} onClose={() => setAskCancel(false)}
           footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setAskCancel(false)}>Keep it</button><button className="btn big danger" style={{ flex: 1 }} disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'cancelled'))}>Cancel reservation</button></>} />
