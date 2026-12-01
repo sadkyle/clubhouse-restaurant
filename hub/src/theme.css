@@ -657,3 +657,34 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .famchip { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 13.5px; font-weight: 600; color: var(--rust); }
 .famchip:hover { background: var(--linen); }
 .dot-allergy { width: 7px; height: 7px; border-radius: 50%; background: var(--red); display: inline-block; }
+
+/* round 6: dietary */
+.dchips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dchip { display: inline-flex; align-items: center; gap: 2px; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; line-height: 1.5; white-space: nowrap; border: 1px solid transparent; }
+.dchip.sm { padding: 0 8px; font-size: 11.5px; }
+.dchip.d-allergy { background: #C62828; color: #fff; }
+.dchip.d-intolerance { background: #E8A317; color: #3A2500; }
+.dchip.d-preference { background: #0E7C7B; color: #fff; }
+.dchip.d-plain { background: #fff; border-color: var(--border); color: var(--ink); font-weight: 600; }
+.dchip button { background: none; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.dchip .dx { margin-left: 4px; opacity: .8; font-size: 14px; line-height: 1; }
+.dietpick { display: flex; flex-direction: column; gap: 6px; }
+.dietchips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dadd { background: #fff; border: 1px dashed var(--border); border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 600; color: var(--rust); }
+.dietsearch { position: relative; }
+.dietopts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dietopts button { background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 13.5px; }
+.dietopts button:hover { background: var(--linen); }
+.dietopts .typed { color: var(--rust); font-weight: 700; }
+.dietopts .cancel { border-style: dashed; color: var(--muted); }
+.dietlevel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #fff; border: 1px solid var(--border); border-radius: var(--r); padding: 8px 10px; }
+.dietlevel b { margin-right: 4px; }
+.dietlevel .lv { border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; }
+.lv.d-allergy { background: #C62828; color: #fff; }
+.lv.d-intolerance { background: #E8A317; color: #3A2500; }
+.lv.d-preference { background: #0E7C7B; color: #fff; }
+.dietlevel .dx { margin-left: auto; background: none; border: 0; font-size: 18px; color: var(--muted); }
+.cue.diet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: #fff; }
+.kv.locked dd { color: var(--muted); }
+.chosen .dchips { margin-left: auto; margin-right: 6px; }
+.dirrow .dchips { margin-right: 6px; }

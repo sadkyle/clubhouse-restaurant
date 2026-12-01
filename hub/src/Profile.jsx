@@ -1,6 +1,6 @@
 // A person's profile, opened from the Directory or by tapping a diner.
-// Managers see everything and can edit. Everyone else sees name, allergens, preferences and celebrations.
-// Family: short profiles (name, birth date, allergens, preferences) linked to a member with family_of.
+// Managers see everything and can edit. Everyone else sees name, dietary, preferences and celebrations.
+// Family: short profiles (name, birth date, dietary, preferences) linked to a member with family_of.
 import { useEffect, useState } from 'react'
 import { res, must } from './lib/supabase.js'
 import { Sheet, Field } from './ui.jsx'
@@ -8,8 +8,10 @@ import { PersonSheet } from './Sheets.jsx'
 import { PersonPicker, STATUS_NOTE } from './People.jsx'
 import { can } from './lib/service.js'
 import { dayFlag, today } from './lib/time.js'
+import { firstName, dietOf, dietRow } from './lib/rules.js'
+import { DietChips, DietPicker } from './Diet.jsx'
 
-const lf = p => `${p.last_name || ''}${p.first_name ? ', ' + p.first_name : ''}`
+const lf = p => `${p.last_name || ''}${firstName(p) ? ', ' + firstName(p) : ''}`
 const fmtD = d => (d ? new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
 
 // The head of a family and everyone linked to them, head first.
@@ -53,8 +55,8 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
   }, [person.id, tick])
   const changed = () => { setTick(t => t + 1); onChanged?.() }
 
-  if (edit) return <PersonSheet person={p} rooms={ctx.rooms} onClose={() => setEdit(false)} onSaved={changed} />
-  if (addFam) return <FamilySheet row={addFam} head={fam[0] || p} canDelete={mgr} onClose={() => setAddFam(null)} onSaved={changed} />
+  if (edit) return <PersonSheet person={p} ctx={ctx} onClose={() => setEdit(false)} onSaved={changed} />
+  if (addFam) return <FamilySheet row={addFam} head={fam[0] || p} canDelete={mgr} list={ctx.settings?.dietaryList} onClose={() => setAddFam(null)} onSaved={changed} />
 
   const isFamily = p.status === 'family'
   const cel = celebrations(p)
@@ -63,7 +65,9 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
   const rows = mgr
     ? [
         ['Member #', p.member_number], ['Type', isFamily ? `Family of ${head && head.id !== p.id ? lf(head) : ''}` : p.membership_type || STATUS_NOTE[p.status]],
-        !isFamily && ['Phone', p.phone], !isFamily && ['Email', p.email],
+        !isFamily && ['Phone', p.phone ? `${p.phone}${p.alt_phone && !p.prefer_alt_phone ? ' (preferred)' : ''}` : ''],
+        !isFamily && ['Cell', p.alt_phone ? `${p.alt_phone}${p.prefer_alt_phone ? ' (preferred)' : ''}` : ''], !isFamily && ['Email', p.email],
+        p.preferred_name && ['Legal first name', p.first_name],
         ['Birth date', fmtD(p.birthday)], !isFamily && ['Anniversary', fmtD(p.anniversary)],
         ['Alert', p.alert],
       ]
@@ -78,6 +82,7 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
         <button className="btn primary" onClick={onClose}>Done</button></>}>
       <div className="stack">
         {p.allergens?.length > 0 && <div className="allergy"><small>ALLERGIES</small><b>{p.allergens.join(', ')}</b></div>}
+        {dietOf(p).some(i => i.level !== 'allergy') && <div className="dchips"><DietChips items={dietOf(p).filter(i => i.level !== 'allergy')} /></div>}
         {cel.length > 0 && <div className="row" style={{ gap: 6 }}>{cel.map(c => <span key={c} className="chip brass">{c}</span>)}</div>}
         {p.preferences && <div className="notesbox"><div><small>Preferences</small><div>{p.preferences}</div></div>{mgr && p.notes && <div><small>Notes</small><div>{p.notes}</div></div>}</div>}
         {!p.preferences && mgr && p.notes && <div className="notesbox"><div><small>Notes</small><div>{p.notes}</div></div></div>}
@@ -104,7 +109,7 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
             <button key={x.id} className="famrow" onClick={() => open(x)}>
               <b>{lf(x)}</b>
               <span className="note">{x.id === head?.id ? 'Member' : x.status === 'family' ? (x.birthday && mgr ? fmtD(x.birthday) : 'Family') : x.member_number ? `#${x.member_number}` : STATUS_NOTE[x.status]}</span>
-              {x.allergens?.length > 0 && <span className="chip warn">{x.allergens.join(', ')}</span>}
+              <DietChips p={x} small />
               {celebrations(x).map(c => <span key={c} className="chip brass">{c}</span>)}
             </button>
           ))}
@@ -116,15 +121,15 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
 }
 
 // Short profile for a family member: name, birth date, allergens, preferences.
-function FamilySheet({ row, head, canDelete, onClose, onSaved }) {
+function FamilySheet({ row, head, canDelete, list, onClose, onSaved }) {
   const [f, setF] = useState({ first_name: '', last_name: row.id ? row.last_name : head.last_name || '', birthday: '', preferences: '', ...row })
-  const [allergenText, setAllergenText] = useState((row.allergens || []).join(', '))
+  const [diet, setDiet] = useState(dietOf(row))
   const [err, setErr] = useState('')
   const set = patch => setF(x => ({ ...x, ...patch }))
   const save = async () => {
     if (!f.first_name.trim()) { setErr('Add a first name.'); return }
     const data = { first_name: f.first_name.trim(), last_name: f.last_name.trim(), birthday: f.birthday || null, preferences: f.preferences || '',
-      allergens: allergenText.split(',').map(s => s.trim()).filter(Boolean) }
+      ...dietRow(diet) }
     try {
       if (row.id) await must(res.from('people').update(data).eq('id', row.id).select())
       else await must(res.from('people').insert({ ...data, status: 'family', family_of: head.family_of || head.id }).select())
@@ -145,7 +150,7 @@ function FamilySheet({ row, head, canDelete, onClose, onSaved }) {
           <Field label="Last name"><input className="in" value={f.last_name} onChange={e => set({ last_name: e.target.value })} /></Field>
         </div>
         <Field label="Birth date"><input className="in" type="date" value={f.birthday || ''} onChange={e => set({ birthday: e.target.value })} /></Field>
-        <Field label="Allergens, comma separated"><input className="in" value={allergenText} onChange={e => setAllergenText(e.target.value)} /></Field>
+        <Field label="Dietary"><DietPicker value={diet} onChange={setDiet} list={list} /></Field>
         <Field label="Preferences or notes"><textarea className="in" value={f.preferences || ''} onChange={e => set({ preferences: e.target.value })} /></Field>
       </div>
     </Sheet>

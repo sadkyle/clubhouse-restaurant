@@ -5,6 +5,7 @@ import { Sheet, Field, PinSheet, Stepper, useDragBox } from './ui.jsx'
 import { FloorMap } from './Floor.jsx'
 import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch, FamilyChips, dinerOf } from './Booking.jsx'
 import { loadFamily } from './Profile.jsx'
+import { DietChips, partyDiet } from './Diet.jsx'
 import { PersonPicker } from './People.jsx'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, nowMin, fromMin, toMin, today, addDays, isClock24 } from './lib/time.js'
 import { fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
@@ -74,7 +75,8 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const leadName = lead ? (lead.id ? fullName(lead) : lead.name) : ''
   const diners = [lead && (lead.id ? { name: leadName, person_id: lead.id, person: lead } : { name: leadName }), ...extra].filter(Boolean)
   const people = uniq([lead?.id && lead, ...extra.map(d => d.person)])
-  const allergens = [...new Set(people.flatMap(p => p.allergens || []))]
+  const pdiet = partyDiet(people)
+  const allergens = pdiet.allergies
   const roomObj = rooms.find(r => r.key === room)
   const t0 = time || startTime(date, ctx.meal, settings)
   const mapMeal = mealFor(t0, settings)
@@ -282,6 +284,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                 {lead?.member_number && <span className="numtag">#{lead.member_number}</span>}
               </div>
               {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
+              {pdiet.others.length > 0 && <div className="dchips"><DietChips items={pdiet.others} /></div>}
               <div className="revgrid">
                 {[
                   ['Party', 'Party', `${party} guest${party === 1 ? '' : 's'}`],
@@ -308,7 +311,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                     <div className="drow" key={i}>
                       <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>
                       {d.person?.member_number && <span className="note">#{d.person.member_number}</span>}
-                      {d.person?.allergens?.length > 0 && <span className="chip warn">{d.person.allergens.join(', ')}</span>}
+                      <DietChips p={d.person} small />
                       <button className="x" aria-label={`Remove ${d.name}`} onClick={() => setExtra(extra.filter((_, j) => j !== i))}>×</button>
                     </div>
                   ))}

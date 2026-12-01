@@ -2,10 +2,12 @@
 import { useEffect, useState } from 'react'
 import { res, must } from './lib/supabase.js'
 import { ProfileSheet } from './Profile.jsx'
+import { DietChips } from './Diet.jsx'
+import { firstName } from './lib/rules.js'
 import { STATUS_NOTE } from './People.jsx'
 import { can } from './lib/service.js'
 
-const lf = p => `${p.last_name}${p.first_name ? ', ' + p.first_name : ''}`
+const lf = p => `${p.last_name}${firstName(p) ? ', ' + firstName(p) : ''}`
 const initials = p => `${(p.first_name || '')[0] || ''}${(p.last_name || '')[0] || ''}`.toUpperCase()
 
 export function DirectoryPage({ ctx, onClose }) {
@@ -46,7 +48,7 @@ export function DirectoryPage({ ctx, onClose }) {
                 <b>{lf(p)}</b>
                 <span className="note">{[can(ctx.role, 'personal') && p.phone, p.membership_type || STATUS_NOTE[p.status]].filter(Boolean).join(' · ')}</span>
               </span>
-              {p.allergens?.length > 0 && <span className="chip warn">{p.allergens.join(', ')}</span>}
+              <span className="dchips"><DietChips p={p} small /></span>
               <span className="numtag">{p.member_number ? `#${p.member_number}` : STATUS_NOTE[p.status]}</span>
             </button>
           ))}

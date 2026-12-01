@@ -1,4 +1,5 @@
 import { WAITING_AREAS } from './Sheets.jsx'
+import { DIET_DEFAULTS } from './lib/rules.js'
 import { useState } from 'react'
 import { Field, Opts, Switch } from './ui.jsx'
 import { PersonPicker } from './People.jsx'
@@ -57,6 +58,7 @@ export function SettingsPage({ ctx, act, onClose }) {
             <Field label="Booking interval (minutes)"><input className="in" type="number" min="5" step="5" value={s.slotMinutes} onChange={e => set({ slotMinutes: num(e.target.value) || 15 })} /></Field>
           </div>
           <div className="toggle" style={{ marginTop: 10 }}><span>24-hour clock</span><Switch on={!!s.clock24} label="24-hour clock" onChange={v => set({ clock24: v })} /></div>
+          <Field label="Dietary list"><ListEditor value={s.dietaryList?.length ? s.dietaryList : DIET_DEFAULTS} onChange={v => set({ dietaryList: v })} label="dietary item" /></Field>
           <Field label="Waiting areas"><input className="in" key={(s.waitingAreas || WAITING_AREAS).join('|')} defaultValue={(s.waitingAreas || WAITING_AREAS).join(', ')}
             onBlur={e => set({ waitingAreas: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} aria-label="Waiting areas" /></Field>
         </div>
@@ -198,6 +200,21 @@ function Servers({ servers, sections, rooms, date, meal, act, reload }) {
             </div>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+// Chips with remove, plus an add field. Used for the dietary list.
+function ListEditor({ value, onChange, label }) {
+  const [t, setT] = useState('')
+  const add = () => { const v = t.trim(); if (v && !value.some(x => x.toLowerCase() === v.toLowerCase())) onChange([...value, v]); setT('') }
+  return (
+    <div className="listed">
+      <div className="dietchips">{value.map(v => <span key={v} className="dchip d-plain">{v}<button className="dx" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter(x => x !== v))}>×</button></span>)}</div>
+      <div className="row" style={{ gap: 6, marginTop: 6 }}>
+        <input className="in" value={t} aria-label={`New ${label}`} onChange={e => setT(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add() }} />
+        <button className="btn" disabled={!t.trim()} onClick={add}>Add</button>
       </div>
     </div>
   )

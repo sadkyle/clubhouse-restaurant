@@ -2,7 +2,8 @@ import { Fragment, useEffect, useState } from 'react'
 import { Sheet, Field, Stepper, Opts, Switch, PinSheet } from './ui.jsx'
 import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
 import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
-import { fullName, expectedEnd, occasionLabel } from './lib/rules.js'
+import { fullName, expectedEnd, occasionLabel, dietOf, dietRow } from './lib/rules.js'
+import { DietPicker, DietChips, partyDiet } from './Diet.jsx'
 import { partyPeople } from './Host.jsx'
 import { DinerList } from './Booking.jsx'
 import { ProfileSheet, loadFamily } from './Profile.jsx'
@@ -37,7 +38,8 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const shown = list.length ? list : [{ name: r.name, person: lead }]
   const room = rooms.find(x => x.key === r.room)
   const srv = serverOf(r)
-  const allergens = [...new Set(ppl.flatMap(p => p.allergens || []))]
+  const pdiet = partyDiet(ppl)
+  const allergens = pdiet.allergies
   const personal = can(role, 'personal')
   const alerts = personal ? ppl.filter(p => p.alert) : []
   const prefs = lead?.preferences, mnotes = personal && lead?.notes
@@ -107,6 +109,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
           {occ && <div className="rvocc">{occ}</div>}
         </div>
         {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
+        {pdiet.others.length > 0 && <div className="dchips"><DietChips items={pdiet.others} /></div>}
         {alerts.map(p => <div key={p.id} className="allergy"><small>ALERT · {fullName(p).toUpperCase()}</small><b>{p.alert}</b></div>)}
         {(r.notes || prefs || mnotes) && (
           <div className="notesbox">
@@ -297,43 +300,56 @@ export function NotesSheet({ date, notes, act, role, settings, onClose }) {
 }
 
 // Guest book entry. Managers edit; persistent details live here and show on every visit.
-export function PersonSheet({ person, rooms, onClose, onSaved }) {
-  const [p, setP] = useState({ allergens: [], prefer_tables: [], avoid_tables: [], status: 'guest', ...person })
-  const [allergenText, setAllergenText] = useState((person.allergens || []).join(', '))
+// Edit a profile. Anything imported from Clubessential is shown, not edited.
+export function PersonSheet({ person, ctx, onClose, onSaved }) {
+  const imported = !!person.member_number && ['member', 'former'].includes(person.status)
+  const [p, setP] = useState({ status: 'guest', preferred_name: '', alt_phone: '', prefer_alt_phone: false, ...person })
+  const [diet, setDiet] = useState(dietOf(person))
+  const [more, setMore] = useState(false)
   const [err, setErr] = useState('')
   const set = patch => setP(x => ({ ...x, ...patch }))
-  const tableOpts = rooms.flatMap(r => r.tables.map(t => ({ value: `${r.key}:${t.id}`, label: `${r.name} ${t.label}` })))
   const save = async () => {
-    const row = { ...p, allergens: allergenText.split(',').map(s => s.trim()).filter(Boolean), birthday: p.birthday || null, anniversary: p.anniversary || null, member_number: p.member_number || null }
-    delete row.created_at; delete row.updated_at
+    const own = {
+      preferred_name: (p.preferred_name || '').trim(), alt_phone: (p.alt_phone || '').trim(), prefer_alt_phone: !!p.prefer_alt_phone && !!(p.alt_phone || '').trim(),
+      anniversary: p.anniversary || null, preferences: p.preferences || '', notes: p.notes || '', alert: p.alert || '', ...dietRow(diet),
+    }
+    const row = imported ? own : { ...own, first_name: (p.first_name || '').trim(), last_name: (p.last_name || '').trim(), phone: p.phone || null, email: p.email || null, birthday: p.birthday || null }
     try {
-      const saved = row.id ? await must(res.from('people').update(row).eq('id', row.id).select()) : await must(res.from('people').insert(row).select())
+      const saved = person.id ? await must(res.from('people').update(row).eq('id', person.id).select()) : await must(res.from('people').insert({ ...row, status: p.status }).select())
       onSaved?.(saved[0]); onClose()
     } catch (e) { setErr(e.message) }
   }
+  const locked = imported ? [
+    ['Name', `${person.first_name} ${person.last_name}`], ['Member #', person.member_number], ['Type', person.membership_type],
+    ['Birthday', person.birthday && fmtDate(person.birthday, { month: 'short', day: 'numeric', year: 'numeric' })], ['Phone', person.phone], ['Email', person.email],
+  ].filter(r => r[1]) : []
   return (
-    <Sheet title={person.id ? fullName(person) : 'New guest'} onClose={onClose} wide footer={<>{err && <span className="err" style={{ marginRight: 'auto' }}>{err}</span>}<button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
+    <Sheet title={person.id ? fullName(person) : 'New guest'} onClose={onClose} footer={<>{err && <span className="err" style={{ marginRight: 'auto' }}>{err}</span>}<button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
       <div className="stack">
-        <div className="grid3">
-          <Field label="First name"><input className="in" value={p.first_name || ''} onChange={e => set({ first_name: e.target.value })} /></Field>
-          <Field label="Last name"><input className="in" value={p.last_name || ''} onChange={e => set({ last_name: e.target.value })} /></Field>
-          <Field label="Member #"><input className="in" value={p.member_number || ''} onChange={e => set({ member_number: e.target.value })} /></Field>
-        </div>
-        <Field label="Status"><Opts value={p.status} onChange={v => set({ status: v })} options={[{ value: 'member', label: 'Member' }, { value: 'former', label: 'Former member' }, { value: 'guest', label: 'Guest' }, { value: 'reciprocal', label: 'Reciprocal' }, { value: 'unaffiliated', label: 'No account' }]} /></Field>
-        <div className="grid2">
-          <Field label="Phone"><input className="in" value={p.phone || ''} onChange={e => set({ phone: e.target.value })} /></Field>
-          <Field label="Email"><input className="in" value={p.email || ''} onChange={e => set({ email: e.target.value })} /></Field>
-        </div>
-        <Field label="Allergens, comma separated"><input className="in" value={allergenText} onChange={e => setAllergenText(e.target.value)} /></Field>
-        <div className="grid2">
-          <Field label="Birthday"><input className="in" type="date" value={p.birthday || ''} onChange={e => set({ birthday: e.target.value })} /></Field>
-          <Field label="Anniversary"><input className="in" type="date" value={p.anniversary || ''} onChange={e => set({ anniversary: e.target.value })} /></Field>
-        </div>
-        <Field label="Preferences"><textarea className="in" value={p.preferences || ''} onChange={e => set({ preferences: e.target.value })} /></Field>
-        <Field label="Notes"><textarea className="in" value={p.notes || ''} onChange={e => set({ notes: e.target.value })} /></Field>
-        <Field label="Alert"><input className="in" value={p.alert || ''} onChange={e => set({ alert: e.target.value })} /></Field>
-        <Field label="Likes these tables"><Opts multi value={p.prefer_tables} onChange={v => set({ prefer_tables: v })} options={tableOpts} /></Field>
-        <Field label="Avoid these tables"><Opts multi value={p.avoid_tables} onChange={v => set({ avoid_tables: v })} options={tableOpts} /></Field>
+        {imported
+          ? <dl className="kv locked">{locked.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+          : <div className="grid2">
+              <Field label="First name"><input className="in" value={p.first_name || ''} onChange={e => set({ first_name: e.target.value })} /></Field>
+              <Field label="Last name"><input className="in" value={p.last_name || ''} onChange={e => set({ last_name: e.target.value })} /></Field>
+            </div>}
+        <Field label="Preferred name"><input className="in" value={p.preferred_name || ''} onChange={e => set({ preferred_name: e.target.value })} /></Field>
+        <Field label="Dietary"><DietPicker value={diet} onChange={setDiet} list={ctx?.settings?.dietaryList} /></Field>
+        <Field label="Preferences"><textarea className="in" rows={2} value={p.preferences || ''} onChange={e => set({ preferences: e.target.value })} /></Field>
+        {!more && <button className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={() => setMore(true)}>More details</button>}
+        {more && <>
+          <div className="grid2">
+            <Field label={imported ? 'Cell phone' : 'Phone'}><input className="in" value={(imported ? p.alt_phone : p.phone) || ''} onChange={e => set(imported ? { alt_phone: e.target.value } : { phone: e.target.value })} /></Field>
+            {imported
+              ? <div className="toggle" style={{ alignSelf: 'end' }}><span>Preferred contact</span><Switch on={!!p.prefer_alt_phone} label="Cell is the preferred contact" onChange={v => set({ prefer_alt_phone: v })} /></div>
+              : <Field label="Email"><input className="in" value={p.email || ''} onChange={e => set({ email: e.target.value })} /></Field>}
+          </div>
+          <div className="grid2">
+            {!imported && <Field label="Birthday"><input className="in" type="date" value={p.birthday || ''} onChange={e => set({ birthday: e.target.value })} /></Field>}
+            <Field label="Anniversary"><input className="in" type="date" value={p.anniversary || ''} onChange={e => set({ anniversary: e.target.value })} /></Field>
+          </div>
+          <Field label="Notes"><textarea className="in" rows={2} value={p.notes || ''} onChange={e => set({ notes: e.target.value })} /></Field>
+          <Field label="Alert"><input className="in" value={p.alert || ''} onChange={e => set({ alert: e.target.value })} /></Field>
+        </>}
       </div>
     </Sheet>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { searchPeople } from './lib/store.js'
-import { fullName } from './lib/rules.js'
+import { fullName, firstName } from './lib/rules.js'
 
 export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account', family: 'Family' }
 
@@ -24,7 +24,7 @@ export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew,
         <div className="results" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}>
           {hits.map(p => (
             <button type="button" key={p.id} onClick={() => pick(p)}>
-              <b style={{ fontFamily: 'var(--serif)' }}>{p.last_name}{p.first_name ? ', ' + p.first_name : ''}</b>
+              <b style={{ fontFamily: 'var(--serif)' }}>{p.last_name}{firstName(p) ? ', ' + firstName(p) : ''}</b>
               <span className="numtag">{p.member_number ? `#${p.member_number}` : STATUS_NOTE[p.status]}</span>
             </button>
           ))}

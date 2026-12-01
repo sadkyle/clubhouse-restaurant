@@ -9,7 +9,8 @@ import { sb, res, must } from './lib/supabase.js'
 import { loadSnapshot } from './lib/store.js'
 import { roomState } from './lib/floor.js'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
-import { capCheck, tableWarnings, fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
+import { DietChips, DietPicker, partyDiet } from './Diet.jsx'
+import { capCheck, fullName, firstName, dietRow, OCCASIONS, occasionLabel } from './lib/rules.js'
 import { can, tableStatus, STATUS_LABEL } from './lib/service.js'
 
 const TYPES = [
@@ -52,7 +53,6 @@ export function bookingIssues(b, day, ctx) {
     const cap = capCheck({ time: b.time, party: b.party, room: b.room, excludeId: b.excludeId }, day.reservations, settings)
     if (cap) for (const c of cap.checks) out.push({ key: 'cap', step: 2, pin: cap.mode === 'hard', text: `${c.label === 'Clubhouse' ? 'The clubhouse' : rooms.find(r => r.key === c.label)?.name} has ${c.used} ${c.unit} booked within ${cap.window} minutes of ${fmtTime(b.time)} (limit ${c.limit}).` })
   }
-  for (const w of tableWarnings(b.room, b.tables, b.people)) out.push({ key: 'pref', step: 3, text: w })
   if (b.room) {
     const meal = mealFor(b.time || '18:00', settings)
     for (const t of b.tables) {
@@ -211,7 +211,7 @@ export function Chosen({ p, onClear, label, big }) {
         <div className="nm">{label ? `${label}: ` : ''}{p.last_name ? lastFirst(fullName(p)) : p.first_name}</div>
         <div className="note">{[p.membership_type || STATUS_NOTE[p.status], p.member_number && `Member #${p.member_number}`].filter(Boolean).join(' · ')}</div>
       </div>
-      {p.allergens?.length > 0 && <span className="chip warn">{p.allergens.join(', ')}</span>}
+      <span className="dchips"><DietChips p={p} small /></span>
       <button className="x" type="button" onClick={onClear} aria-label="Change">×</button>
     </div>
   )
@@ -227,13 +227,14 @@ export function GuestSearch({ members, search, big, placeholder, onPick, allowTy
 
 function NewGuest({ initialName, status, sponsor, onCancel, onDone }) {
   const parts = initialName.trim().split(/\s+/)
-  const [g, setG] = useState({ first_name: parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '', last_name: parts.length > 1 ? parts[parts.length - 1] : '', phone: '', allergens: '', home_club: '' })
+  const [g, setG] = useState({ first_name: parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '', last_name: parts.length > 1 ? parts[parts.length - 1] : '', phone: '', home_club: '' })
+  const [diet, setDiet] = useState([])
   const [err, setErr] = useState('')
   const ok = g.first_name.trim() && g.last_name.trim()
   const save = async () => {
     if (!ok) return
     try {
-      const row = { first_name: g.first_name.trim(), last_name: g.last_name.trim(), phone: g.phone || null, status, allergens: g.allergens.split(',').map(s => s.trim()).filter(Boolean), home_club: g.home_club || null, sponsor_id: sponsor?.id || null }
+      const row = { first_name: g.first_name.trim(), last_name: g.last_name.trim(), phone: g.phone || null, status, ...dietRow(diet), home_club: g.home_club || null, sponsor_id: sponsor?.id || null }
       const saved = await must(res.from('people').insert(row).select())
       onDone(saved[0])
     } catch (e) { setErr(e.message) }
@@ -245,9 +246,9 @@ function NewGuest({ initialName, status, sponsor, onCancel, onDone }) {
         <input className="in" autoFocus placeholder="First name" aria-label="First name" value={g.first_name} onChange={e => setG({ ...g, first_name: e.target.value })} />
         <input className="in" placeholder="Last name" aria-label="Last name" value={g.last_name} onChange={e => setG({ ...g, last_name: e.target.value })} />
         <input className="in" placeholder="Phone" aria-label="Phone" value={g.phone} onChange={e => setG({ ...g, phone: e.target.value })} />
-        <input className="in" placeholder="Allergies" aria-label="Allergies" value={g.allergens} onChange={e => setG({ ...g, allergens: e.target.value })} />
         {status === 'reciprocal' && <input className="in" placeholder="Home club" aria-label="Home club" value={g.home_club} onChange={e => setG({ ...g, home_club: e.target.value })} />}
       </div>
+      <div style={{ marginTop: 8 }}><span className="lbl">Dietary</span><DietPicker value={diet} onChange={setDiet} /></div>
       <div className="row end" style={{ marginTop: 8 }}>{err && <span className="err">{err}</span>}<button className="btn" onClick={onCancel}>Cancel</button><button className="btn primary" disabled={!ok} onClick={save}>Add guest</button></div>
     </div>
   )
@@ -265,10 +266,10 @@ export function DinerList({ diners, party, onAdd, onRemove, lockFirst, onOpen, f
       {diners.map((d, i) => (
         <div className="drow" key={i}>
           {d.person_id && onOpen
-            ? <button className="nm namebtn" onClick={() => onOpen(d)}>{lastFirst(d.name)}</button>
-            : <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>}
+            ? <button className="nm namebtn" onClick={() => onOpen(d)}>{lastFirst(d.person ? fullName(d.person) : d.name)}</button>
+            : <span className="nm">{d.person_id ? lastFirst(d.person ? fullName(d.person) : d.name) : d.name}</span>}
           {d.person?.member_number && <span className="note">#{d.person.member_number}</span>}
-          {d.person?.allergens?.length > 0 && <span className="chip warn">{d.person.allergens.join(', ')}</span>}
+          <DietChips p={d.person} small />
           {!(lockFirst && i === 0) && diners.length > 1 && <button className="x" aria-label={`Remove ${d.name}`} onClick={() => onRemove(i)}>×</button>}
         </div>
       ))}
@@ -287,7 +288,7 @@ export function FamilyChips({ family, onPick }) {
     <div className="famchips" aria-label="Family">
       {family.map(p => (
         <button key={p.id} className="famchip" onClick={() => onPick(p)}>
-          + {p.first_name}{p.allergens?.length ? <i className="dot-allergy" title={p.allergens.join(', ')} /> : null}
+          + {firstName(p)}{p.allergens?.length ? <i className="dot-allergy" title={p.allergens.join(', ')} /> : null}
         </button>
       ))}
     </div>

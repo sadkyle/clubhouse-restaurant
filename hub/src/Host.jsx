@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
 import { lastFirst } from './lib/names.js'
-import { occasionLabel } from './lib/rules.js'
+import { occasionLabel, fullName } from './lib/rules.js'
 import { can } from './lib/service.js'
 
 
@@ -42,7 +42,8 @@ function markers(r, ppl, date, personal) {
 
 export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick }) {
   const list = diners.filter(d => d.reservation_id === r.id)
-  const names = list.length ? list.map(d => (d.person_id ? lf(d.name) : d.name)) : [lf(r.name)]
+  const live = d => (d.person_id && people[d.person_id] ? fullName(people[d.person_id]) : d.name)
+  const names = list.length ? list.map(d => (d.person_id ? lf(live(d)) : d.name)) : [lf(r.account_id && people[r.account_id] ? fullName(people[r.account_id]) : r.name)]
   const ppl = partyPeople(r, diners, people)
   const mks = markers(r, ppl, date, can(role, 'personal'))
   const room = rooms.find(x => x.key === r.room)

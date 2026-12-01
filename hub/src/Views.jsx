@@ -1,6 +1,7 @@
 import { fmtTime, dayFlag } from './lib/time.js'
 import { partyPeople } from './Host.jsx'
-import { fullName, occasionLabel } from './lib/rules.js'
+import { fullName, firstName, dietOf, occasionLabel } from './lib/rules.js'
+import { DietChips } from './Diet.jsx'
 import { can } from './lib/service.js'
 
 // Flagged tables for one flag, with a button that clears it.
@@ -24,7 +25,7 @@ const Empty = ({ children }) => <div className="empty" style={{ gridColumn: '1 /
 export function KitchenView({ ctx, act, onOpen }) {
   const { reservations, tableState, diners, people, rooms, date, meal } = ctx
   const live = reservations.filter(r => r.meal === meal && ['reserved', 'partial', 'seated', 'waitlist'].includes(r.status))
-  const allergic = live.map(r => ({ r, ppl: partyPeople(r, diners, people).filter(p => p.allergens?.length) })).filter(x => x.ppl.length)
+  const allergic = live.map(r => ({ r, ppl: partyPeople(r, diners, people).filter(p => dietOf(p).length) })).filter(x => x.ppl.length)
   const dirty = tableState.filter(s => s.meal === meal && s.status === 'dirty')
   return (
     <div className="board">
@@ -35,12 +36,12 @@ export function KitchenView({ ctx, act, onOpen }) {
           <button className="cue hot" onClick={() => act.setTable(date, meal, s.room, s.table_id, { status: null })}>Flipped <span>✓</span></button>
         </div>
       )) : <Empty>All tables set.</Empty>}
-      <div className="boardsec">Allergens this service</div>
+      <div className="boardsec">Dietary this service</div>
       {allergic.length ? allergic.map(({ r, ppl }) => (
         <PartyCard key={r.id} r={r} ctx={ctx} onOpen={onOpen}>
-          {ppl.map(p => <div key={p.id} className="cue red">{p.first_name}: {p.allergens.join(', ')}</div>)}
+          {ppl.map(p => <div key={p.id} className="cue diet"><b>{firstName(p)}</b> <DietChips p={p} small /></div>)}
         </PartyCard>
-      )) : <Empty>No allergens on the books.</Empty>}
+      )) : <Empty>No dietary notes on the books.</Empty>}
     </div>
   )
 }

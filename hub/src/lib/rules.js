@@ -29,17 +29,6 @@ export function capCheck({ time, party, room, excludeId }, reservations, setting
   return checks.length ? { mode: caps.mode || 'soft', checks, window: win } : null
 }
 
-// Table preference warnings for the diners on a booking.
-export function tableWarnings(room, tables, people) {
-  const out = []
-  for (const p of people) {
-    if (!p) continue
-    for (const t of tables) {
-      if ((p.avoid_tables || []).includes(`${room}:${t}`)) out.push(`${p.first_name} ${p.last_name} prefers not to sit at ${t}.`)
-    }
-  }
-  return out
-}
 
 export function expectedEnd(r, settings) {
   const tt = settings.turnTimes
@@ -50,7 +39,18 @@ export function expectedEnd(r, settings) {
   return toMin(r.time) + mins
 }
 
-export const fullName = p => p ? `${p.first_name} ${p.last_name}`.trim() : ''
+export const firstName = p => (p?.preferred_name || '').trim() || p?.first_name || ''
+export const fullName = p => p ? `${firstName(p)} ${p.last_name}`.trim() : ''
+
+// Dietary items carry a level. allergens (allergy-level names) stays in step for alerts.
+export const DIET_LEVELS = ['allergy', 'intolerance', 'preference']
+export const DIET_DEFAULTS = ['Dairy', 'Eggs', 'Fish', 'Shellfish', 'Tree nuts', 'Peanuts', 'Wheat', 'Soy', 'Sesame', 'Gluten', 'Vegan', 'Vegetarian']
+export const dietOf = p => {
+  if (!p) return []
+  const d = Array.isArray(p.dietary) && p.dietary.length ? p.dietary : (p.allergens || []).map(name => ({ name, level: 'allergy' }))
+  return [...d].sort((a, b) => DIET_LEVELS.indexOf(a.level) - DIET_LEVELS.indexOf(b.level))
+}
+export const dietRow = items => ({ dietary: items, allergens: items.filter(i => i.level === 'allergy').map(i => i.name) })
 
 export const OCCASIONS = [
   { value: '', label: 'None' },
