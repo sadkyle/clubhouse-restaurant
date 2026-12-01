@@ -29,7 +29,7 @@ const tabTitle = (t, M) => (t.key === 'guestbook' ? 'Guest Book' : `${t.label} $
 const uniq = list => [...new Map(list.filter(Boolean).map(p => [p.id, p])).values()]
 const NEAR = 120 // minutes either side of a booking time that count as "taken" on the map
 
-export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved, preset = {} }) {
+export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved, preset = {}, dateFirst }) {
   const M = MODES[mode]
   const { settings, rooms, role, user } = ctx
   const isRes = mode === 'reservation'
@@ -48,6 +48,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [notes, setNotes] = useState('')
   const noteRef = useRef(null)
   const [calOpen, setCalOpen] = useState(false)
+  const [choosing, setChoosing] = useState(!!dateFirst && mode === 'reservation')
   const [occs, setOccs] = useState([])
   const occasion = occs.join(',')
   const [srvId, setSrvId] = useState('')
@@ -190,6 +191,17 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     setRoomNote(''); setRoom(r.key); if (!multi) setPicks([]); return true
   }
 
+  if (choosing) return (
+    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="sheet calstep" role="dialog" aria-label="Pick a date" style={drag.box}>
+        <div className="wizhd" {...drag.handle}><h2>New Reservation</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="calstepbody">
+          <Calendar inline value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCapOk(null); setChoosing(false) }} />
+        </div>
+      </div>
+    </div>
+  )
+
   if (sent) return (
     <Sheet title="Sent to Teresa" onClose={onClose} footer={<button className="btn big primary" style={{ flex: 1 }} onClick={onClose}>Done</button>}>
       <p>The request for {leadName} ({party} guests, {fmtDate(date)}{time ? ` at ${fmtTime(time)}` : ''}) is in Teresa's inbox.</p>
@@ -204,15 +216,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="sheet wizard" role="dialog" aria-label={M.title} style={drag.box}>
-        <div className="wizhd" {...drag.handle}>
-          {isRes && (
-            <div className="datesel">
-              <button className={'datebtn' + (calOpen ? ' on' : '')} aria-haspopup="dialog" aria-expanded={calOpen} onClick={() => setCalOpen(!calOpen)}>
-                {fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}<i>▾</i>
-              </button>
-              {calOpen && <Calendar value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCalOpen(false); setCapOk(null) }} onClose={() => setCalOpen(false)} />}
-            </div>
-          )}
+        <div className={'wizhd' + (isRes ? ' withdate' : '')} {...drag.handle}>
           <div className="titlesel">
             <button className="titlebtn" aria-haspopup="listbox" aria-expanded={tabOpen} onClick={() => setTabOpen(!tabOpen)}><h2>{tabTitle(T, M)}</h2><i>▾</i></button>
             {tabOpen && (
@@ -222,6 +226,14 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               </div>
             )}
           </div>
+          {isRes && (
+            <div className="datesel">
+              <button className={'datebtn' + (calOpen ? ' on' : '')} aria-haspopup="dialog" aria-expanded={calOpen} onClick={() => setCalOpen(!calOpen)}>
+                {fmtDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}<i>▾</i>
+              </button>
+              {calOpen && <Calendar value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCalOpen(false); setCapOk(null) }} onClose={() => setCalOpen(false)} />}
+            </div>
+          )}
           <button className="x" onClick={onClose} aria-label="Close">×</button>
         </div>
 
@@ -313,7 +325,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                 </div>
                 <select className="in" value={srvId} onChange={e => setSrvId(e.target.value)} aria-label="Server">
                   <option value="">{roomServer ? `Server: ${roomServer.name}` : 'No server assigned'}</option>
-                  {(ctx.servers || []).filter(x => x.active !== false).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {(ctx.serversOn || []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
               </>}
               {mode !== 'waitlist' && (
@@ -532,17 +544,18 @@ function WheelCol({ items, index, onIndex, label, loop }) {
 }
 
 /* Pop-out month calendar for the booking date. Days with events get a marker; closed days are dimmed. */
-function Calendar({ value, settings, rooms, onPick, onClose }) {
+function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
   const [month, setMonth] = useState(value.slice(0, 7))
   const [events, setEvents] = useState([])
   const [peek, setPeek] = useState(value)
   const ref = useRef(null)
   useEffect(() => { loadEventRanges().then(setEvents).catch(() => {}) }, [])
   useEffect(() => {
+    if (inline) return
     const away = e => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.datebtn')) onClose() }
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
-  }, [onClose])
+  }, [onClose, inline])
   const [y, m] = month.split('-').map(Number)
   const first = new Date(y, m - 1, 1)
   const days = new Date(y, m, 0).getDate()
@@ -555,7 +568,7 @@ function Calendar({ value, settings, rooms, onPick, onClose }) {
   const peekClosed = closedReason(peek, settings)
   const roomName = k => rooms.find(r => r.key === k)?.name || k
   return (
-    <div className="calpop" ref={ref} role="dialog" aria-label="Pick a date">
+    <div className={'calpop' + (inline ? ' inline' : '')} ref={ref} role={inline ? undefined : 'dialog'} aria-label="Pick a date">
       <div className="calhd">
         <button onClick={() => shift(-1)} aria-label="Previous month" disabled={month <= t.slice(0, 7)}>‹</button>
         <b>{first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>
@@ -569,7 +582,7 @@ function Calendar({ value, settings, rooms, onPick, onClose }) {
           return (
             <button key={d} disabled={past} aria-label={d} aria-pressed={d === value}
               className={['day', d === value && 'sel', d === t && 'today', closed && 'closed', ev.length && 'ev'].filter(Boolean).join(' ')}
-              onPointerEnter={() => setPeek(d)} onFocus={() => setPeek(d)} onClick={() => onPick(d)}>
+              onPointerEnter={() => !past && setPeek(d)} onFocus={() => !past && setPeek(d)} onClick={() => onPick(d)}>
               {Number(d.slice(8))}{ev.length > 0 && <i />}
             </button>
           )

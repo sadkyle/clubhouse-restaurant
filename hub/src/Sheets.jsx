@@ -75,7 +75,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const arrive = patch => act.saveReservation({ id: r.id, ...patch }).catch(e => setErr(e.message))
   const areas = settings.waitingAreas?.length ? settings.waitingAreas : WAITING_AREAS
   const waiting = ['reserved', 'waitlist'].includes(st)
-  const servers = (ctx.servers || []).filter(x => x.active !== false)
+  const servers = ctx.serversOn || []
 
   if (pickSrv) return (
     <Sheet inline={inline} title="Assign server" sub={`${lastFirst(r.name)}${room ? ` · ${room.name}` : ''}`} onClose={() => setPickSrv(false)}>
@@ -87,7 +87,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
           </button>
         ))}
         {r.server_id && <button className="srvpick" disabled={busy} onClick={async () => { setBusy(true); await act.saveReservation({ id: r.id, server_id: null }); setBusy(false); setPickSrv(false) }}>Use the room's server</button>}
-        {!servers.length && <div className="empty">No servers yet. Add them in Settings.</div>}
+        {!servers.length && <div className="empty">No servers on for this day.</div>}
       </div>
       {err && <div className="err">{err}</div>}
     </Sheet>

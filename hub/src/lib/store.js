@@ -7,7 +7,7 @@ export function useDay(date) {
   const [floor, setFloor] = useState(null)
   const [settings, setSettings] = useState(null)
   const [servers, setServers] = useState([])
-  const [day, setDay] = useState({ reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [] })
+  const [day, setDay] = useState({ reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [], onShift: [] })
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const dateRef = useRef(date)
@@ -16,13 +16,14 @@ export function useDay(date) {
   const loadDay = useCallback(async () => {
     const d = dateRef.current
     try {
-      const [reservations, tableState, sections, roomDays, notes, events] = await Promise.all([
+      const [reservations, tableState, sections, roomDays, notes, events, shifts] = await Promise.all([
         must(res.from('reservations').select('*').eq('service_date', d).order('time')),
         must(res.from('table_state').select('*').eq('service_date', d)),
         must(res.from('sections').select('*').eq('service_date', d)),
         must(res.from('room_days').select('*').eq('service_date', d)),
         must(res.from('day_notes').select('*').eq('service_date', d).order('created_at')),
         loadEvents(d),
+        must(res.from('server_days').select('server_id').eq('service_date', d)),
       ])
       const ids = reservations.map(r => r.id)
       const diners = ids.length ? await must(res.from('diners').select('*').in('reservation_id', ids).order('position')) : []
@@ -30,7 +31,7 @@ export function useDay(date) {
       const plist = pids.length ? await must(res.from('people').select('*').in('id', pids)) : []
       const people = Object.fromEntries(plist.map(p => [p.id, p]))
       if (d !== dateRef.current) return
-      setDay({ reservations, diners, people, tableState, sections, roomDays, notes, events })
+      setDay({ reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.map(x => x.server_id) })
       setError('')
     } catch (e) { setError(e.message) }
   }, [])
@@ -104,6 +105,10 @@ export function actions(reload) {
       ? run(res.from('room_days').delete().match({ service_date: date, room }))
       : run(res.from('room_days').upsert({ service_date: date, room, open })),
     setSection: (date, meal, room, server_id) => run(res.from('sections').upsert({ service_date: date, meal, room, server_id })),
+    setOnShift: (date, server_id, on) => run(on
+      ? res.from('server_days').upsert({ service_date: date, server_id })
+      : res.from('server_days').delete().match({ service_date: date, server_id })),
+    saveServer: (id, patch) => run(id ? res.from('servers').update(patch).eq('id', id) : res.from('servers').insert(patch)),
     saveNote: n => run(n.id ? res.from('day_notes').update({ title: n.title, body: n.body }).eq('id', n.id) : res.from('day_notes').insert(n)),
     deleteNote: id => run(res.from('day_notes').delete().eq('id', id)),
   }

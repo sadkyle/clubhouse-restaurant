@@ -69,7 +69,7 @@ async function allNumbered() {
   }
 }
 
-export function ImportPanel({ onDone }) {
+export function ImportPanel({ onDone, bare }) {
   const [file, setFile] = useState(null)
   const [rows, setRows] = useState([])
   const [headers, setHeaders] = useState([])
@@ -143,8 +143,8 @@ export function ImportPanel({ onDone }) {
   }
 
   return (
-    <div className="panel">
-      <h3>Member import</h3>
+    <div className={bare ? '' : 'panel'}>
+      {!bare && <h3>Member import</h3>}
       <div className="stack">
         <div className="row">
           <label className="btn">
@@ -152,7 +152,6 @@ export function ImportPanel({ onDone }) {
             <input type="file" accept=".csv,.xlsx,.xls" hidden onChange={e => e.target.files[0] && read(e.target.files[0])} />
           </label>
           {file && <span className="note">{file.name} · {rows.length} rows</span>}
-          <button className="btn danger" style={{ marginLeft: 'auto' }} onClick={() => setClearOpen(true)}>Remove sample data</button>
         </div>
         {headers.length > 0 && (
           <>

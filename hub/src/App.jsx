@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDay, actions } from './lib/store.js'
 import { roomState } from './lib/floor.js'
 import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
-import { ROLES, can, tableStatus, tableRefs, tablesIn } from './lib/service.js'
+import { ROLES, can, tableStatus, tableRefs, tablesIn, tableText } from './lib/service.js'
+import { TonightSheet } from './Tonight.jsx'
 import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
@@ -70,7 +71,8 @@ export default function App() {
     return sec ? day.servers.find(s => s.id === sec.server_id) : null
   }
   const roleLabel = ROLES.find(r => r.key === role)?.label
-  const ctx = { ...day, date, meal, settings, rooms, roomStates, role, serverOf, user: `Test: ${roleLabel}`, types: day.floor.types }
+  const serversOn = day.servers.filter(s => s.active !== false && day.onShift.includes(s.id))
+  const ctx = { ...day, serversOn, date, meal, settings, rooms, roomStates, role, serverOf, user: `Test: ${roleLabel}`, types: day.floor.types }
   const mealRes = day.reservations.filter(r => r.meal === meal)
   const live = mealRes.filter(r => !['cancelled', 'no_show'].includes(r.status))
   const covers = live.reduce((a, r) => a + r.party_size, 0)
@@ -86,6 +88,7 @@ export default function App() {
   const serviceBar = () => (
     <div className="servicebar hide-sm">
       <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
+      {can(role, 'personal') && <button className="notesbtn" onClick={() => open({ kind: 'tonight' })}>{date === today() ? 'Tonight' : 'Staff'}<span className="srvcount">{serversOn.length}</span></button>}
       <div className="datenav">
         <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
         <button className="mid" onClick={pickDate}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
@@ -221,8 +224,9 @@ export default function App() {
         </nav>
       )}
 
+      {sheet?.kind === 'tonight' && <TonightSheet ctx={ctx} act={act} onClose={close} />}
       {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: { room: room?.key } } : { kind: k })} />}
-      {sheet?.kind === 'wizard' && <BookingModal mode="reservation" preset={{ room: room?.key }} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
+      {sheet?.kind === 'wizard' && <BookingModal mode="reservation" dateFirst preset={{ room: room?.key, date }} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}
         onWalkin={sheet.fromTable && date === today() ? () => open({ kind: 'walkin', preset: { room: sheet.fromTable.room, tables: [sheet.fromTable.table] } }) : undefined} />}
@@ -243,6 +247,7 @@ export default function App() {
             <label><span className="lbl">Test as</span>
               <select className="in" value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
             <a className="btn big" href={FLOORPLANS_URL} target="_blank" rel="noreferrer">Floor plans</a>
+            {can(role, 'personal') && <button className="btn big" onClick={() => { open({ kind: 'tonight' }); setMenu(false) }}>{date === today() ? 'Tonight' : 'Staff'}</button>}
             {can(role, 'settings') && <button className="btn big" onClick={() => { setPage('settings'); setMenu(false) }}>Settings</button>}
           </div>
         </Sheet>
@@ -272,7 +277,7 @@ function PrintSheet({ date, meal, list, rooms, serverOf }) {
       <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 12, fontSize: 12 }}>
         <thead><tr>{['Time', 'Name', 'Guests', 'Room', 'Table', 'Server', 'Notes'].map(h => <th key={h} style={{ textAlign: 'left', borderBottom: '2px solid #7B3418', padding: '4px 6px' }}>{h}</th>)}</tr></thead>
         <tbody>{list.map(r => (
-          <tr key={r.id}>{[fmtTime(r.time), r.name, r.party_size, rooms.find(x => x.key === r.room)?.name || '', r.tables.join(' + '), serverOf(r)?.name || '', r.notes].map((v, i) => <td key={i} style={{ borderBottom: '1px solid #ddd', padding: '4px 6px' }}>{v}</td>)}</tr>
+          <tr key={r.id}>{[fmtTime(r.time), r.name, r.party_size, rooms.find(x => x.key === r.room)?.name || '', tableText(r), serverOf(r)?.name || '', r.notes].map((v, i) => <td key={i} style={{ borderBottom: '1px solid #ddd', padding: '4px 6px' }}>{v}</td>)}</tr>
         ))}</tbody>
       </table>
     </div>

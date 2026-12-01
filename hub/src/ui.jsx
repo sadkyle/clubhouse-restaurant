@@ -119,3 +119,31 @@ export function useLocal(key, initial) {
   const set = x => { setV(x); try { localStorage.setItem(key, JSON.stringify(x)) } catch { /* storage off */ } }
   return [v, set]
 }
+
+// Multi-select dropdown: a button with the current picks, opening a checklist.
+export function MultiPick({ value, options, onChange, label, none = 'None' }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const away = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const picked = options.filter(o => value.includes(o.value))
+  return (
+    <div className="multipick" ref={ref}>
+      <button type="button" className="mpbtn" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{picked.length ? picked.map(o => o.label).join(', ') : none}</span><i>▾</i>
+      </button>
+      {open && (
+        <div className="mplist" role="listbox" aria-label={label} aria-multiselectable="true">
+          {options.map(o => {
+            const on = value.includes(o.value)
+            return <label key={o.value} className={'mpitem' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={() => onChange(on ? value.filter(x => x !== o.value) : [...value, o.value])} />{o.label}</label>
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
