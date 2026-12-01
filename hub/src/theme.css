@@ -688,3 +688,51 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .kv.locked dd { color: var(--muted); }
 .chosen .dchips { margin-left: auto; margin-right: 6px; }
 .dirrow .dchips { margin-right: 6px; }
+
+/* round 7 */
+.secbar button { padding: 17px 6px; font-weight: 800; font-size: 13.5px; border-left: 1px solid var(--line); }
+.secbar button:first-child { border-left: 0; }
+.secbar button.set { font-weight: 800; font-size: 15px; }
+@media (max-width: 759px) { .secbar button { padding: 14px 2px; font-size: 11.5px; } .secbar button.set { font-size: 12.5px; } }
+.datesel { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+.datebtn { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); color: #F3D9A0; border-radius: var(--r); padding: 7px 12px; font-size: 14px; font-weight: 700; }
+.datebtn i { font-style: normal; font-size: 11px; opacity: .8; }
+.datebtn.on, .datebtn:hover { background: rgba(255,255,255,.2); }
+.calpop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; width: 320px; background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 36px rgba(28,16,8,.25); padding: 12px; color: var(--ink); cursor: default; }
+.calhd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.calhd b { font-family: var(--serif); font-size: 17px; }
+.calhd button { background: none; border: 1px solid var(--border); border-radius: var(--r); width: 32px; height: 32px; font-size: 17px; color: var(--rust); }
+.calhd button:disabled { opacity: .3; }
+.calgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.calgrid .dow { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); padding: 2px 0 4px; }
+.calgrid .day { position: relative; height: 38px; border: 0; border-radius: 8px; background: var(--linen); font-size: 14px; font-weight: 600; color: var(--ink); }
+.calgrid .day:hover:not(:disabled) { background: #EBDcc3; }
+.calgrid .day:disabled { background: none; color: #C9BDAE; }
+.calgrid .day.today { box-shadow: inset 0 0 0 2px var(--brass, #B8873B); }
+.calgrid .day.closed { background: #EFEAE3; color: #A89B8A; text-decoration: line-through; }
+.calgrid .day.sel { background: var(--rust); color: #fff; text-decoration: none; }
+.calgrid .day i { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); width: 6px; height: 6px; border-radius: 50%; background: #B8873B; }
+.calgrid .day.sel i { background: #F3D9A0; }
+.calnote { min-height: 22px; margin-top: 8px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.calnote .evtxt { color: #7A5410; font-weight: 600; }
+.calnote .closedtxt { color: var(--muted); font-weight: 600; }
+.calnote .okday { color: var(--muted); }
+.notesbar { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-top: 1px solid var(--line); background: #FBF6EC; }
+.notesbar label { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.notesbar .in { flex: 1; padding: 8px 10px; }
+.multichk { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.multichk input { width: 18px; height: 18px; accent-color: var(--rust); }
+.roombar { flex-wrap: wrap; }
+.drow.slot { flex-direction: column; align-items: stretch; gap: 6px; }
+.drow.slot .famchips { justify-content: flex-start; margin: 0; }
+.pill .nm .nmall { display: inline-block; margin-left: 6px; font-family: var(--sans, inherit); font-size: 11px; font-weight: 800; color: #fff; background: #C62828; border-radius: 3px; padding: 0 5px; vertical-align: 2px; }
+@media (max-width: 759px) {
+  .datesel { left: 8px; }
+  .datebtn { padding: 5px 8px; font-size: 12px; }
+  .wizhd .titlebtn h2 { font-size: 16px; }
+  .calpop { width: min(320px, 92vw); }
+  .notesbar { padding: 6px 12px; }
+  .notesbar label { font-size: 10px; }
+}
+.wizhd { z-index: 10; }
+.pill .nm .nmall { display: block; width: fit-content; margin: 1px 0 2px; vertical-align: 0; }

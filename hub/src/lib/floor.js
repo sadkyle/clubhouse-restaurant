@@ -40,6 +40,15 @@ export async function loadEvents(date) {
 }
 const leaf = s => String(s || '').split('/').pop()
 
+// Every dated event, for calendar markers: [{ name, rooms, start, end }].
+export async function loadEventRanges() {
+  const rows = await must(fp.from('layouts').select('id,name,data').eq('kind', 'layout'))
+  return rows.filter(r => r.data?.event?.date).map(r => {
+    const e = r.data.event
+    return { id: r.id, name: e.name || leaf(r.name), rooms: e.rooms || [], start: e.date, end: e.multi && e.endDate ? e.endDate : e.date }
+  })
+}
+
 // Room availability for a day: events close rooms; manager day overrides win over defaults.
 export function roomState(room, { events, roomDays, settings }) {
   const ev = events.find(e => e.rooms.includes(room.key))

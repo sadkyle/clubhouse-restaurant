@@ -5,7 +5,7 @@ export function useDragBox() {
   const [off, setOff] = useState([0, 0])
   const st = useRef(null)
   const onPointerDown = e => {
-    if (e.target.closest('button, input, select, textarea, a, [role=tab], [role=option]')) return
+    if (e.target.closest('button, input, select, textarea, a, [role=tab], [role=option], .calpop, .titlelist')) return
     if (window.innerWidth <= 760) return
     st.current = { x: e.clientX, y: e.clientY, ox: off[0], oy: off[1] }
     e.currentTarget.setPointerCapture?.(e.pointerId)

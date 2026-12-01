@@ -24,12 +24,17 @@ export const STATUS_LABEL = { open: 'Open', reserved: 'Reserved', sat: 'Sat', di
 export const FLAGS = {
 }
 
+// A booking's tables. Tables outside its main room are stored as "room:table".
+export const tableRefs = r => (r.tables || []).map(t => { const s = String(t), i = s.indexOf(':'); return i > 0 ? { room: s.slice(0, i), id: s.slice(i + 1) } : { room: r.room, id: s } })
+export const tablesIn = (r, room) => tableRefs(r).filter(x => x.room === room).map(x => x.id)
+export const tableText = r => tableRefs(r).map(x => x.id).join(' + ')
+
 // What a table shows on the floor for a service.
 export function tableStatus(room, table, ctx) {
   const { reservations, tableState, roomOpen, meal, date } = ctx
   const ts = tableState.find(s => s.room === room && s.table_id === table && s.meal === meal)
   if (!roomOpen || ts?.status === 'blocked') return { status: 'blocked', ts }
-  const here = reservations.filter(r => r.meal === meal && r.room === room && r.tables.includes(table))
+  const here = reservations.filter(r => r.meal === meal && tablesIn(r, room).includes(table))
   const seated = here.find(r => r.status === 'seated' || r.status === 'partial')
   if (seated) return { status: 'sat', res: seated, ts }
   if (ts?.status === 'dirty') return { status: 'dirty', ts }

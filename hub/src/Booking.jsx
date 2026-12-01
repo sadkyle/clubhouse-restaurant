@@ -11,7 +11,7 @@ import { roomState } from './lib/floor.js'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
 import { DietChips, DietPicker, partyDiet } from './Diet.jsx'
 import { capCheck, fullName, firstName, dietRow, OCCASIONS, occasionLabel } from './lib/rules.js'
-import { can, tableStatus, STATUS_LABEL } from './lib/service.js'
+import { can, tableStatus, tableRefs, STATUS_LABEL } from './lib/service.js'
 
 const TYPES = [
   { value: 'member', label: 'Member' },
@@ -55,8 +55,9 @@ export function bookingIssues(b, day, ctx) {
   }
   if (b.room) {
     const meal = mealFor(b.time || '18:00', settings)
-    for (const t of b.tables) {
-      const s = tableStatus(b.room, t, { reservations: day.reservations.filter(r => r.id !== b.excludeId), tableState: day.tableState, roomOpen: true, meal, date: b.date })
+    for (const ref of tableRefs({ room: b.room, tables: b.tables })) {
+      const t = ref.id
+      const s = tableStatus(ref.room, t, { reservations: day.reservations.filter(r => r.id !== b.excludeId), tableState: day.tableState, roomOpen: true, meal, date: b.date })
       if (b.kind === 'walkin' && s.status !== 'open') out.push({ key: 'tbl', step: 3, text: `Table ${t} is ${STATUS_LABEL[s.status].toLowerCase()}.` })
       if (b.kind !== 'walkin' && s.upcoming && b.time) {
         const clash = s.upcoming.find(r => Math.abs(toMin(r.time) - toMin(b.time)) < 120)
@@ -211,7 +212,6 @@ export function Chosen({ p, onClear, label, big }) {
         <div className="nm">{label ? `${label}: ` : ''}{p.last_name ? lastFirst(fullName(p)) : p.first_name}</div>
         <div className="note">{[p.membership_type || STATUS_NOTE[p.status], p.member_number && `Member #${p.member_number}`].filter(Boolean).join(' · ')}</div>
       </div>
-      <span className="dchips"><DietChips p={p} small /></span>
       <button className="x" type="button" onClick={onClear} aria-label="Change">×</button>
     </div>
   )

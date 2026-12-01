@@ -5,7 +5,7 @@ import { fullName, firstName } from './lib/rules.js'
 export const STATUS_NOTE = { member: 'Member', former: 'Former member', guest: 'Guest', reciprocal: 'Reciprocal', unaffiliated: 'No account', family: 'Family' }
 
 // Search the guest book. allowNew offers the typed name as-is; onAddNew offers v10's "Add new guest" form.
-export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType, onDraft, bad }) {
+export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew, placeholder = 'Name or member number', autoFocus, value, onType, onDraft, bad, aria }) {
   const [q, setQ] = useState(value || '')
   const [hits, setHits] = useState([])
   const [open, setOpen] = useState(false)
@@ -19,7 +19,7 @@ export function PersonPicker({ onPick, members, search, big, allowNew, onAddNew,
   return (
     <div className="picker">
       <input className={'in' + (big ? ' bigsearch' : '') + (bad ? ' bad' : '')} value={q} onChange={e => { setQ(e.target.value); setOpen(true); onType?.(e.target.value); onDraft?.(e.target.value) }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        placeholder={placeholder} autoFocus={autoFocus} aria-label={placeholder} />
+        placeholder={aria ? undefined : placeholder} autoFocus={autoFocus} aria-label={aria || placeholder} />
       {open && typed.length >= 2 && (
         <div className="results" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}>
           {hits.map(p => (

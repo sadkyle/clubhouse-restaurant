@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDay, actions } from './lib/store.js'
 import { roomState } from './lib/floor.js'
 import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
-import { ROLES, can, tableStatus } from './lib/service.js'
+import { ROLES, can, tableStatus, tableRefs, tablesIn } from './lib/service.js'
 import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
@@ -113,7 +113,7 @@ export default function App() {
     if (a === 'seat') return openRes(r, { seat: true })
     if (a === 'finish') {
       await act.setStatus(r.id, 'finished', { finished_at: new Date().toISOString() })
-      if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty' })
+      for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: 'dirty' })
     }
   }
   const pillProps = { role,  diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
@@ -146,7 +146,7 @@ export default function App() {
         ))}
       </div>
       <div className="floorwrap">
-        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes)?.room === room.key ? (sheetRes || panelRes).tables : []} />
+        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes) ? tablesIn(sheetRes || panelRes, room.key) : []} />
         {!roomStates[room.key]?.open && <div className="closedmsg">{room.name} closed · {roomStates[room.key].reason}</div>}
       </div>
       <div className="floorbar"><Legend /><span style={{ marginLeft: 'auto' }}>{live.length} parties · {covers} covers</span></div>
@@ -222,7 +222,7 @@ export default function App() {
       )}
 
       {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: { room: room?.key } } : { kind: k })} />}
-      {sheet?.kind === 'wizard' && <BookingModal mode="reservation" ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
+      {sheet?.kind === 'wizard' && <BookingModal mode="reservation" preset={{ room: room?.key }} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}
         onWalkin={sheet.fromTable && date === today() ? () => open({ kind: 'walkin', preset: { room: sheet.fromTable.room, tables: [sheet.fromTable.table] } }) : undefined} />}

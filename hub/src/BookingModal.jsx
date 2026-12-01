@@ -7,7 +7,8 @@ import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chose
 import { loadFamily } from './Profile.jsx'
 import { DietChips, partyDiet } from './Diet.jsx'
 import { PersonPicker } from './People.jsx'
-import { slots, fmtTime, fmtShort, fmtDate, mealFor, nowMin, fromMin, toMin, today, addDays, isClock24 } from './lib/time.js'
+import { slots, fmtTime, fmtShort, fmtDate, mealFor, nowMin, fromMin, toMin, today, addDays, isClock24, closedReason } from './lib/time.js'
+import { loadEventRanges } from './lib/floor.js'
 import { fullName, OCCASIONS, occasionLabel } from './lib/rules.js'
 import { can, tableStatus } from './lib/service.js'
 import { lastFirst } from './lib/names.js'
@@ -42,10 +43,13 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [date, setDate] = useState(isRes ? preset.date || ctx.date : today())
   const [time, setTime] = useState(isRes ? '' : fromMin(Math.floor(nowMin() / 5) * 5))
   const [room, setRoom] = useState(preset.room || '')
-  const [tables, setTables] = useState(preset.tables || [])
+  const [picks, setPicks] = useState((preset.tables || []).map(id => ({ room: preset.room, id })))   // [{ room, id }]
+  const [multi, setMulti] = useState(false)
+  const [notes, setNotes] = useState('')
+  const noteRef = useRef(null)
+  const [calOpen, setCalOpen] = useState(false)
   const [occs, setOccs] = useState([])
   const occasion = occs.join(',')
-  const [slots2, setSlots2] = useState(0)        // open "add diner" search bars on Review
   const [srvId, setSrvId] = useState('')
   const [partialAsk, setPartialAsk] = useState(null)
   const [tabOpen, setTabOpen] = useState(false)
@@ -57,7 +61,6 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     if (lead?.id) loadFamily(lead).then(f => { if (live) setFamily(f.filter(x => x.id !== lead.id)) }).catch(() => {})
     return () => { live = false }
   }, [lead?.id])
-  const [occNote, setOccNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [sent, setSent] = useState(false)
@@ -78,6 +81,11 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const pdiet = partyDiet(people)
   const allergens = pdiet.allergies
   const roomObj = rooms.find(r => r.key === room)
+  // Tables can span rooms: the first pick's room is the booking's room; others are stored as "room:table".
+  const mainRoom = picks.length ? picks[0].room : room
+  const tables = picks.map(p => (p.room === mainRoom ? p.id : `${p.room}:${p.id}`))
+  const pickText = picks.map(p => p.id).join(' + ')
+  const pickRooms = [...new Set(picks.map(p => rooms.find(r => r.key === p.room)?.name).filter(Boolean))].join(' + ')
   const t0 = time || startTime(date, ctx.meal, settings)
   const mapMeal = mealFor(t0, settings)
 
@@ -90,7 +98,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const fits = r => r.tables.some(t => t.seats >= party && statusAt(r.key, t.id).status === 'open')
 
   const kind = isRes ? 'reservation' : mode
-  const issues = bookingIssues({ kind, date, time: isRes ? time : t0, party, room, tables, people }, day, ctx).filter(i => mode !== 'waitlist' || i.key !== 'tbl')
+  const issues = bookingIssues({ kind, date, time: isRes ? time : t0, party, room: mainRoom, tables, people }, day, ctx).filter(i => mode !== 'waitlist' || i.key !== 'tbl')
   if (isRes && time && !slots(date, mealFor(time, settings), settings).includes(time)) issues.unshift({ key: 'hours', step: 2, text: `${fmtTime(time)} is outside service hours.` })
   const capIssues = issues.filter(i => i.key === 'cap')
   const capHard = capIssues.some(i => i.pin)
@@ -100,7 +108,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const value = {
     Party: `Table of ${party}`,
     Time: time ? fmtShort(time) : '',
-    Table: tables.length ? `Table ${tables[0]}` : roomObj ? roomObj.name : '',
+    Table: picks.length ? `Table ${picks.map(p => p.id).join('+')}` : roomObj ? roomObj.name : '',
     Room: roomObj ? roomObj.name : 'No preference',
     Occasion: occs.length ? occLabels.join(', ') : 'None',
   }
@@ -127,7 +135,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     if (mode !== 'walkin' && !leadName) return [0, 'Search for who this is for.']
     if (isRes && !time) return [S.indexOf('Time'), 'Pick a time.']
     if (isRes && !room) return [S.indexOf('Table'), 'Pick a room.']
-    if (mode === 'walkin' && !tables.length) return [S.indexOf('Table'), 'Pick a table.']
+    if (mode === 'walkin' && !picks.length) return [S.indexOf('Table'), 'Pick a table.']
     return null
   }
 
@@ -136,16 +144,16 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     setBusy(true); setErr('')
     try {
       const base = {
-        party_size: party, room: room || null, tables, account_id: lead?.id || null, name: leadName || 'Walk-in',
+        party_size: party, room: mainRoom || null, tables, notes: notes.trim(), account_id: lead?.id || null, name: leadName || 'Walk-in',
         booking_type: lead?.id ? T.type : 'unaffiliated', created_by: user, ...(approvedBy ? { approved_by: approvedBy } : {}),
       }
       const dn = diners.length ? diners : [{ name: base.name }]
       let saved
-      if (isRes) saved = await saveBooking(act, { ...base, kind: 'reservation', status: 'reserved', service_date: date, time, meal: mealFor(time, settings), occasion, occasion_note: occasion ? occNote.trim() : '' }, dn)
+      if (isRes) saved = await saveBooking(act, { ...base, kind: 'reservation', status: 'reserved', service_date: date, time, meal: mealFor(time, settings), occasion, occasion_note: '' }, dn)
       else if (mode === 'walkin') {
         const part = arrivedCount && arrivedCount < party
-        saved = await saveBooking(act, { ...base, kind: 'walkin', status: part ? 'partial' : 'seated', service_date: ctx.date, time: t0, meal: ctx.meal, arrived: part ? arrivedCount : party, seated_at: new Date().toISOString(), server_id: srvId || null, occasion, occasion_note: occasion ? occNote.trim() : '' }, dn)
-        for (const t of tables) await act.setTable(ctx.date, ctx.meal, room, t, { status: null })
+        saved = await saveBooking(act, { ...base, kind: 'walkin', status: part ? 'partial' : 'seated', service_date: ctx.date, time: t0, meal: ctx.meal, arrived: part ? arrivedCount : party, seated_at: new Date().toISOString(), server_id: srvId || null, occasion, occasion_note: '' }, dn)
+        for (const t of picks) await act.setTable(ctx.date, ctx.meal, t.room, t.id, { status: null })
       } else saved = await saveBooking(act, { ...base, kind: 'waitlist', status: 'waitlist', service_date: ctx.date, time: t0, meal: ctx.meal, tables: [] }, dn)
       onSaved(saved)
     } catch (e) { setErr(e.message); setBusy(false) }
@@ -161,7 +169,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     setBusy(true); setErr('')
     try {
       await sendEventRequest({ name: leadName, party, date, time: time ? fmtTime(time) : '', room: roomObj?.name || '', phone: lead?.phone || '', email: lead?.email || '',
-        notes: occasion ? occasionLabel({ occasion, occasion_note: occNote.trim() }) : '', from: user })
+        notes: [occasion && occasionLabel({ occasion }), notes.trim()].filter(Boolean).join('. '), from: user })
       setSent(true)
     } catch (e) { setErr(e.message) }
     setBusy(false)
@@ -169,14 +177,17 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
 
   const pickTable = t => {
     const tb = roomObj.tables.find(x => x.id === t.id)
-    if (tables[0] === t.id) return setTables([])
-    if (tb && tb.seats < party) return setAsk({ title: "This table won't fit that many guests", text: `Table ${tb.label} seats ${tb.seats}. The party is ${party}.`, okLabel: 'Book anyway', ok: () => setTables([t.id]) })
-    setTables([t.id])
+    const on = picks.some(p => p.room === room && p.id === t.id)
+    if (on) return setPicks(picks.filter(p => !(p.room === room && p.id === t.id)))
+    const pick = { room, id: t.id }
+    if (multi) return setPicks([...picks, pick])
+    if (tb && tb.seats < party) return setAsk({ title: "This table won't fit that many guests", text: `Table ${tb.label} seats ${tb.seats}. The party is ${party}.`, okLabel: 'Book anyway', ok: () => setPicks([pick]) })
+    setPicks([pick])
   }
   const pickRoom = r => {
     const st = day.roomStates[r.key]
     if (st && !st.open) { setRoomNote(st.event ? 'Room closed due to event' : 'Room closed'); return false }
-    setRoomNote(''); setRoom(r.key); setTables([]); return true
+    setRoomNote(''); setRoom(r.key); if (!multi) setPicks([]); return true
   }
 
   if (sent) return (
@@ -188,12 +199,20 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const roomServer = roomObj && (() => { const sc = day.sections?.find(x => x.room === room && x.meal === ctx.meal); return sc && (ctx.servers || []).find(x => x.id === sc.server_id) })()
   const secIssues = issues.filter(i => (i.step === 1 && cur === 'Party') || (i.step === 2 && cur === 'Time') || (i.step === 3 && (cur === 'Table' || cur === 'Room')))
   const mapOn = (cur === 'Table') && roomObj && day.ready
-  const map = roomObj && <FloorMap room={roomObj} state={{ ...(day.roomStates[room] || { open: true }), open: true, event: null }} ctx={mapCtx} types={ctx.types} highlight={tables} onTable={pickTable} />
+  const map = roomObj && <FloorMap room={roomObj} state={{ ...(day.roomStates[room] || { open: true }), open: true, event: null }} ctx={mapCtx} types={ctx.types} highlight={picks.filter(p => p.room === room).map(p => p.id)} onTable={pickTable} />
 
   return (
     <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="sheet wizard" role="dialog" aria-label={M.title} style={drag.box}>
         <div className="wizhd" {...drag.handle}>
+          {isRes && (
+            <div className="datesel">
+              <button className={'datebtn' + (calOpen ? ' on' : '')} aria-haspopup="dialog" aria-expanded={calOpen} onClick={() => setCalOpen(!calOpen)}>
+                {fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}<i>▾</i>
+              </button>
+              {calOpen && <Calendar value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCalOpen(false); setCapOk(null) }} onClose={() => setCalOpen(false)} />}
+            </div>
+          )}
           <div className="titlesel">
             <button className="titlebtn" aria-haspopup="listbox" aria-expanded={tabOpen} onClick={() => setTabOpen(!tabOpen)}><h2>{tabTitle(T, M)}</h2><i>▾</i></button>
             {tabOpen && (
@@ -239,14 +258,6 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
 
           {cur === 'Time' && (
             <div className="stack">
-              <div className="datenav wizdate">
-                <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day" disabled={date <= today()}>‹</button>
-                <button className="mid" onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.click()}>
-                  <b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}
-                </button>
-                <input ref={dateInput} type="date" min={today()} value={date} onChange={e => { if (e.target.value) setDate(e.target.value) }} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
-                <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
-              </div>
               <div className="timerow">
                 <TimeWheel value={t0} onChange={setTime} />
                 {secIssues.length > 0 && <div className="sidenote">{secIssues.map(i => <div key={i.text}>{i.text}</div>)}</div>}
@@ -259,6 +270,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               <div className="roombar">
                 <RoomSelect rooms={rooms.filter(r => r.tables.length)} value={room} states={day.roomStates} fits={cur === 'Table' ? fits : null}
                   none={cur === 'Room' ? 'No preference' : null} onPick={pickRoom} onNone={() => { setRoom(''); setRoomNote('') }} />
+                {cur === 'Table' && <label className="multichk"><input type="checkbox" checked={multi} onChange={e => { setMulti(e.target.checked); if (!e.target.checked && picks.length > 1) setPicks(picks.slice(0, 1)) }} />Select multiple tables</label>}
                 {mapOn && <button className="btn sm expand" onClick={() => setFull(true)} aria-label="Full screen floor plan">⤢</button>}
               </div>
               {roomNote && <div className="sidenote center">{roomNote}</div>}
@@ -273,7 +285,6 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               <div className="occgrid">
                 {OCCASIONS.map(o => <button key={o.value || 'none'} aria-pressed={o.value ? occs.includes(o.value) : !occs.length} className={'opt' + ((o.value ? occs.includes(o.value) : !occs.length) ? ' on' : '')} onClick={() => toggleOcc(o.value)}>{o.label}</button>)}
               </div>
-              {occs.length > 0 && <Field label="Details"><textarea className="in occnote" rows={2} value={occNote} onChange={e => setOccNote(e.target.value)} aria-label="Occasion details" /></Field>}
             </div>
           )}
 
@@ -282,19 +293,19 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
               <div className="revhead">
                 <b>{leadName ? (lead?.id ? lastFirst(leadName) : leadName) : mode === 'walkin' ? 'Walk-in' : 'No guest chosen'}</b>
                 {lead?.member_number && <span className="numtag">#{lead.member_number}</span>}
+                {lead?.id && <span className="dchips"><DietChips p={lead} small /></span>}
               </div>
               {allergens.length > 0 && <div className="allergy"><small>ALLERGY ALERT</small><b>{allergens.join(', ')}</b></div>}
-              {pdiet.others.length > 0 && <div className="dchips"><DietChips items={pdiet.others} /></div>}
               <div className="revgrid">
                 {[
-                  ['Party', 'Party', `${party} guest${party === 1 ? '' : 's'}`],
-                  isRes && ['Time', 'Date', fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
+                  isRes && ['Date', 'Date', fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
                   ['Time', 'Time', isRes ? (time ? `${fmtShort(time)} · ${mealFor(time, settings) === 'lunch' ? 'Lunch' : 'Dinner'}` : '—') : `${fmtShort(t0)} · Now`],
-                  mode !== 'waitlist' && ['Table', 'Table', tables.length ? `${tables[0]} · ${roomObj?.name}` : roomObj ? roomObj.name : '—'],
+                  ['Party', 'Party', `${party} guest${party === 1 ? '' : 's'}`],
+                  mode !== 'waitlist' && ['Table', 'Table', picks.length ? `${pickText} · ${pickRooms}` : roomObj ? roomObj.name : '—'],
                   mode === 'waitlist' && ['Room', 'Room', roomObj ? roomObj.name : 'No preference'],
-                  isRes && ['Occasion', 'Occasion', occs.length ? occLabels.join(' + ') : 'None'],
-                  isRes && occs.length > 0 && occNote.trim() && ['Occasion', 'Notes', occNote.trim()],
-                ].filter(Boolean).map(([to, k, v]) => <button key={k} className="revcell" onClick={() => S.includes(to) && go(S.indexOf(to))}><span>{k}</span><b>{v}</b></button>)}
+                  mode !== 'waitlist' && ['Occasion', 'Occasion', occs.length ? occLabels.join(' + ') : 'None'],
+                  ['Notes', 'Notes', notes.trim() || '—'],
+                ].filter(Boolean).map(([to, k, v]) => <button key={k} className="revcell" onClick={() => (to === 'Date' ? setCalOpen(true) : to === 'Notes' ? noteRef.current?.focus() : S.includes(to) && go(S.indexOf(to)))}><span>{k}</span><b>{v}</b></button>)}
               </div>
               {mode === 'walkin' && <>
                 <div className="occgrid small" aria-label="Occasion">
@@ -305,33 +316,35 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                   {(ctx.servers || []).filter(x => x.active !== false).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
               </>}
-              {mode !== 'waitlist' && (extra.length > 0 || slots2 > 0) && (
+              {mode !== 'waitlist' && (
                 <div className="diners compact">
+                  <div className="dhd"><span className="lbl" style={{ margin: 0 }}>Add diners</span></div>
                   {extra.map((d, i) => (
                     <div className="drow" key={i}>
-                      <span className="nm">{d.person_id ? lastFirst(d.name) : d.name}</span>
+                      <span className="nm">{d.person_id ? lastFirst(d.person ? fullName(d.person) : d.name) : d.name}</span>
                       {d.person?.member_number && <span className="note">#{d.person.member_number}</span>}
                       <DietChips p={d.person} small />
                       <button className="x" aria-label={`Remove ${d.name}`} onClick={() => setExtra(extra.filter((_, j) => j !== i))}>×</button>
                     </div>
                   ))}
-                  {Array.from({ length: Math.min(slots2, Math.max(0, party - diners.length)) }, (_, i) => (
-                    <div className="drow slot" key={'s' + i + '-' + extra.length}>
-                      <PersonPicker allowNew placeholder={`Diner ${diners.length + i + 1}`}
-                        onPick={p => { setExtra(x => [...x, p.id ? { name: fullName(p), person_id: p.id, person: p } : { name: p.name }]); setSlots2(n => Math.max(0, n - 1)) }} />
-                    </div>
-                  ))}
+                  <div className="drow slot">
+                    {(() => {
+                      const ids = new Set(diners.map(d => d.person_id))
+                      const fam = family.filter(p => !ids.has(p.id))
+                      return fam.length > 0 && <FamilyChips family={fam} onPick={p => setExtra(x => [...x, dinerOf(p)])} />
+                    })()}
+                    <PersonPicker allowNew aria="Add a diner" onPick={p => setExtra(x => [...x, p.id ? dinerOf(p) : { name: p.name }])} />
+                  </div>
                 </div>
               )}
-              {mode !== 'waitlist' && diners.length < party && (() => {
-                const ids = new Set(diners.map(d => d.person_id))
-                const fam = family.filter(p => !ids.has(p.id))
-                return fam.length > 0 && <FamilyChips family={fam} onPick={p => { setExtra(x => [...x, dinerOf(p)]); if (slots2) setSlots2(n => Math.max(0, n - 1)) }} />
-              })()}
-              {mode !== 'waitlist' && diners.length < party && !slots2 && <button className="btn adddiners" onClick={() => setSlots2(party - diners.length)}>Add diners</button>}
               <Issues list={issues.filter(i => !(i.key === 'cap' && capOk === time))} />
             </div>
           )}
+        </div>
+
+        <div className="notesbar">
+          <label htmlFor="bm-notes">Details and notes</label>
+          <input id="bm-notes" ref={noteRef} className="in" value={notes} onChange={e => setNotes(e.target.value)} />
         </div>
 
         <div className="sheetft wizft">
@@ -349,7 +362,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
 
       {full && roomObj && (
         <div className="fullmap" role="dialog" aria-label={`${roomObj.name} floor plan`}>
-          <div className="fullmaphd"><b>{roomObj.name}</b>{tables.length > 0 && <span className="tpill">{tables[0]}</span>}<button className="x" onClick={() => setFull(false)} aria-label="Close full screen">×</button></div>
+          <div className="fullmaphd"><b>{roomObj.name}</b>{picks.length > 0 && <span className="tpill">{pickText}</span>}<button className="x" onClick={() => setFull(false)} aria-label="Close full screen">×</button></div>
           <div className="fullmapbody">{map}</div>
         </div>
       )}
@@ -514,6 +527,59 @@ function WheelCol({ items, index, onIndex, label, loop }) {
       {list.map((it, p) => (
         <div key={p} role="option" aria-selected={mod(p, n) === index} className={'wheelitem' + (mod(p, n) === index ? ' on' : '')} onClick={() => tap(p)}>{it}</div>
       ))}
+    </div>
+  )
+}
+
+/* Pop-out month calendar for the booking date. Days with events get a marker; closed days are dimmed. */
+function Calendar({ value, settings, rooms, onPick, onClose }) {
+  const [month, setMonth] = useState(value.slice(0, 7))
+  const [events, setEvents] = useState([])
+  const [peek, setPeek] = useState(value)
+  const ref = useRef(null)
+  useEffect(() => { loadEventRanges().then(setEvents).catch(() => {}) }, [])
+  useEffect(() => {
+    const away = e => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.datebtn')) onClose() }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [onClose])
+  const [y, m] = month.split('-').map(Number)
+  const first = new Date(y, m - 1, 1)
+  const days = new Date(y, m, 0).getDate()
+  const iso = d => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const shift = n => { const d = new Date(y, m - 1 + n, 1); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`) }
+  const evOn = d => events.filter(e => d >= e.start && d <= e.end)
+  const t = today()
+  const cells = [...Array(first.getDay()).fill(null), ...Array.from({ length: days }, (_, i) => iso(i + 1))]
+  const peekEv = evOn(peek)
+  const peekClosed = closedReason(peek, settings)
+  const roomName = k => rooms.find(r => r.key === k)?.name || k
+  return (
+    <div className="calpop" ref={ref} role="dialog" aria-label="Pick a date">
+      <div className="calhd">
+        <button onClick={() => shift(-1)} aria-label="Previous month" disabled={month <= t.slice(0, 7)}>‹</button>
+        <b>{first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>
+        <button onClick={() => shift(1)} aria-label="Next month">›</button>
+      </div>
+      <div className="calgrid">
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="dow">{d}</span>)}
+        {cells.map((d, i) => {
+          if (!d) return <span key={i} />
+          const ev = evOn(d), closed = closedReason(d, settings), past = d < t
+          return (
+            <button key={d} disabled={past} aria-label={d} aria-pressed={d === value}
+              className={['day', d === value && 'sel', d === t && 'today', closed && 'closed', ev.length && 'ev'].filter(Boolean).join(' ')}
+              onPointerEnter={() => setPeek(d)} onFocus={() => setPeek(d)} onClick={() => onPick(d)}>
+              {Number(d.slice(8))}{ev.length > 0 && <i />}
+            </button>
+          )
+        })}
+      </div>
+      <div className="calnote">
+        {peekClosed ? <span className="closedtxt">{peekClosed.replace(' today', '')}</span>
+          : peekEv.length ? peekEv.map(e => <span key={e.id} className="evtxt">{e.name}{e.rooms.length ? ` · ${e.rooms.map(roomName).join(', ')}` : ''}</span>)
+          : <span className="okday">{fmtDate(peek, { weekday: 'long', month: 'short', day: 'numeric' })}</span>}
+      </div>
     </div>
   )
 }

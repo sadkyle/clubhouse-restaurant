@@ -2,7 +2,7 @@ import { fmtTime, dayFlag } from './lib/time.js'
 import { partyPeople } from './Host.jsx'
 import { fullName, firstName, dietOf, occasionLabel } from './lib/rules.js'
 import { DietChips } from './Diet.jsx'
-import { can } from './lib/service.js'
+import { can, tableText } from './lib/service.js'
 
 // Flagged tables for one flag, with a button that clears it.
 
@@ -11,7 +11,7 @@ function PartyCard({ r, ctx, children, onOpen }) {
   return (
     <button className={`card st-${r.status}`} style={{ textAlign: 'left' }} onClick={() => onOpen(r)}>
       <div className="top">
-        <span className="tno">{r.tables.join(' + ') || '—'}</span>
+        <span className="tno">{tableText(r) || '—'}</span>
         <span className="meta">{room?.name || 'No room'} · {fmtTime(r.time)} · {r.party_size} guests</span>
       </div>
       <div className="who">{r.name}</div>

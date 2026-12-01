@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Sheet, Field, Stepper, Opts, Switch, PinSheet } from './ui.jsx'
 import { fmtTime, fmtDate, dayFlag, fromMin } from './lib/time.js'
-import { STATUS_LABEL, can, tableStatus } from './lib/service.js'
+import { STATUS_LABEL, can, tableStatus, tableRefs, tableText } from './lib/service.js'
 import { fullName, expectedEnd, occasionLabel, dietOf, dietRow } from './lib/rules.js'
 import { DietPicker, DietChips, partyDiet } from './Diet.jsx'
 import { partyPeople } from './Host.jsx'
@@ -54,7 +54,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const saveDiners = next => act.saveReservation({ id: r.id }, next.map(d => ({ name: d.name, person_id: d.person_id || d.person?.id })))
   const finish = () => go(async () => {
     await act.setStatus(r.id, 'finished', { finished_at: new Date().toISOString() })
-    if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: 'dirty' })
+    for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: 'dirty' })
   })
 
   if (celebrate) return (
@@ -70,7 +70,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
 
   const unseat = () => go(async () => {
     await act.saveReservation({ id: r.id, status: r.kind === 'waitlist' ? 'waitlist' : 'reserved', arrived: 0, seated_at: null })
-    if (r.room) for (const t of r.tables) await act.setTable(r.service_date, r.meal, r.room, t, { status: null })
+    for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: null })
   })
   const arrive = patch => act.saveReservation({ id: r.id, ...patch }).catch(e => setErr(e.message))
   const areas = settings.waitingAreas?.length ? settings.waitingAreas : WAITING_AREAS
@@ -124,7 +124,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
         <div className="rvwhere">
           <button onClick={() => can(role, 'book') && onEdit(r)}>{room?.name || 'No room'}</button>
           <i className="sdot" />
-          <button className="tb" onClick={() => can(role, 'book') && onEdit(r)}>{r.tables.length ? `Table ${r.tables.join(' + ')}` : 'No table'}</button>
+          <button className="tb" onClick={() => can(role, 'book') && onEdit(r)}>{r.tables.length ? `Table ${tableText(r)}` : 'No table'}</button>
           <i className="sdot" />
           <button onClick={() => setPickSrv(true)}>{srv ? srv.name : 'No server assigned'}</button>
         </div>

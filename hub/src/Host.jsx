@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
 import { lastFirst } from './lib/names.js'
 import { occasionLabel, fullName } from './lib/rules.js'
-import { can } from './lib/service.js'
+import { can, tableText } from './lib/service.js'
 
 
 // v10 list categories.
@@ -44,6 +44,7 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
   const list = diners.filter(d => d.reservation_id === r.id)
   const live = d => (d.person_id && people[d.person_id] ? fullName(people[d.person_id]) : d.name)
   const names = list.length ? list.map(d => (d.person_id ? lf(live(d)) : d.name)) : [lf(r.account_id && people[r.account_id] ? fullName(people[r.account_id]) : r.name)]
+  const nameAllergy = list.length ? list.map(d => people[d.person_id]?.allergens || []) : [people[r.account_id]?.allergens || []]
   const ppl = partyPeople(r, diners, people)
   const mks = markers(r, ppl, date, can(role, 'personal'))
   const room = rooms.find(x => x.key === r.room)
@@ -64,11 +65,11 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
           {r.arrival && ['reserved', 'waitlist'].includes(r.status) && (
             <div className="arrtag">{r.arrival === 'partial' ? `${r.arrived} of ${r.party_size} here` : 'Arrived'}{r.waiting_at ? ` · ${r.waiting_at}` : ''}</div>
           )}
-          {names.map((n, i) => <div className="nm" key={i}>{n}</div>)}
+          {names.map((n, i) => <div className="nm" key={i}>{n}{nameAllergy[i]?.length > 0 && <span className="nmall">{nameAllergy[i].join(', ')}</span>}</div>)}
         </div>
         <div className="r">
           {r.status === 'partial' && <span className="ptag partial">Partial</span>}
-          <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? r.tables.join('+') : '—'}</div>
+          <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? tableText(r).replace(/ \+ /g, '+') : '—'}</div>
           <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
         </div>
       </button>
