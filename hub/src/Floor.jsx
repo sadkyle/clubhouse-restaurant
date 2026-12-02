@@ -52,14 +52,20 @@ function Table({ t, types, s, hl, onClick }) {
   fs = fit.fs
   const st = s?.status || ''
   const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (hl ? ' hl' : '') }
-  // Name tag under the table when it's reserved or sat, in T's guest box style.
-  const tag = s?.res && (st === 'sat' || st === 'reserved') ? s.res.name.split(' ').slice(-1)[0] : ''
-  const tag2 = tag ? `${s.res.party_size} at ${fmtShort(s.res.time)}` : ''
-  const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 13
+  // Reserved or sat: party and time sit inside the table under a smaller number; the tag below holds the name.
+  const res = s?.res && (st === 'sat' || st === 'reserved') ? s.res : null
+  const tag = res ? res.name.split(' ').slice(-1)[0] : ''
+  const inner = res ? `${res.party_size} at ${fmtShort(res.time)}` : ''
+  const rot = ((t.rot || 0) % 180 + 180) % 180
+  const across = (isRound(T) ? T.w * 0.78 : (rot > 45 && rot < 135 ? T.h : T.w) * 0.9) - 4
+  const fsIn = res ? clamp(Math.min(fs * 0.9, across / (inner.length * 0.56)), 6, 13) : 0
+  const fsNum = res ? clamp(Math.min(fs * 0.72, fsIn * 1.05), 6, 11) : fs
+  const tagW = tag.length * 6.4 + 14
+  const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 9
   return (
     <g className={'item table' + (svc ? ' svc' : '') + (onClick ? ' live' : '')} onClick={onClick}
       role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
-      aria-label={onClick ? `Table ${t.label}, ${st}${tag ? ', ' + s.res.name : ''}` : undefined}>
+      aria-label={onClick ? `Table ${t.label}, ${st}${res ? `, ${res.name}, ${inner}` : ''}` : undefined}>
       <g transform={`translate(${t.x} ${t.y}) rotate(${t.rot || 0})`}>
         {slots.map((sl, i) => (t.cs && t.cs[i] === 'x') ? null : <Chair key={i} {...sl} kind={t.cs && t.cs[i]} />)}
         {T.combo ? t.parts.map((p, i) => {
@@ -71,15 +77,17 @@ function Table({ t, types, s, hl, onClick }) {
           return t.parts.map((p, i) => { cum += p.ext; return i < t.parts.length - 1 ? <line key={i} className="seam" x1={cum} y1={-T.h / 2 + 2} x2={cum} y2={T.h / 2 - 2} /> : null })
         })()}
         <g transform={`rotate(${-(t.rot || 0)})`}>
-          {fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num')} fontSize={fs} y={nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
+          {res ? <>
+            <text className="tlabel num small" fontSize={fsNum} y={-fsIn * 0.62}>{t.label}</text>
+            <text className="tlabel inres" fontSize={fsIn} y={fsNum * 0.62}>{inner}</text>
+          </> : fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num')} fontSize={fs} y={nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
           {showSub && <text className="tseats" fontSize={fs * (minD < 40 ? 0.52 : 0.62)} y={fs * (minD < 40 ? 0.7 : 0.75)}>{seatNum(cc.n, cc.hc)}</text>}
         </g>
       </g>
       {tag && (
         <g transform={`translate(${t.x} ${t.y + tagY})`}>
-          <rect className={`gbr ts-${st}`} x={-(Math.max(tag.length, tag2.length) * 6 + 12) / 2} y="-9" width={Math.max(tag.length, tag2.length) * 6 + 12} height="27" rx="3" />
-          <text className="gbt" textAnchor="middle" fontSize="10.5" y="1">{tag}</text>
-          <text className="gbt sub" textAnchor="middle" fontSize="9" y="13">{tag2}</text>
+          <rect className={`gbr ts-${st}`} x={-tagW / 2} y="-9" width={tagW} height="18" rx="3" />
+          <text className="gbt" textAnchor="middle" fontSize="11" y="0.5">{tag}</text>
         </g>
       )}
     </g>

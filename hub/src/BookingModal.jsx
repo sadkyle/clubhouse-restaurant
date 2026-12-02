@@ -34,7 +34,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const { settings, rooms, role, user } = ctx
   const isRes = mode === 'reservation'
   const [sec, setSec] = useState(0)
-  const [done, setDone] = useState(() => new Set())
+  const [done, setDone] = useState(() => new Set(preset.tables?.length ? ['Table'] : []))
   const [tab, setTab] = useState('member')
   const [lead, setLead] = useState(null)          // person row, or { name } for a typed walk-in / wait list name
   const [draft, setDraft] = useState('')
@@ -104,7 +104,12 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
 
   const kind = isRes ? 'reservation' : mode
   const issues = bookingIssues({ kind, date, time: isRes ? time : t0, party, room: mainRoom, tables, people }, day, ctx).filter(i => mode !== 'waitlist' || i.key !== 'tbl')
-  if (isRes && time && !slots(date, mealFor(time, settings), settings).includes(time)) issues.unshift({ key: 'hours', step: 2, text: `${fmtTime(time)} is outside service hours.` })
+  // Service hours: outside them, offer the nearest first or last seating. It never blocks.
+  const spans = ['lunch', 'dinner'].map(ml => slots(date, ml, settings)).filter(l => l.length).map(l => [l[0], l[l.length - 1]])
+  const outside = isRes && !!time && spans.length > 0 && !spans.some(([a, b]) => toMin(time) >= toMin(a) && toMin(time) <= toMin(b))
+  const lastBefore = outside ? spans.map(x => x[1]).filter(x => toMin(x) < toMin(time)).pop() : null
+  const firstAfter = outside ? spans.map(x => x[0]).find(x => toMin(x) > toMin(time)) : null
+  if (outside) issues.unshift({ key: 'hours', step: 2, text: `${fmtTime(time)} is outside service hours.` })
   const capIssues = issues.filter(i => i.key === 'cap')
   const capHard = capIssues.some(i => i.pin)
   const occLabels = occs.map(v => OCCASIONS.find(o => o.value === v)?.label || v)
@@ -195,16 +200,38 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     setRoomNote(''); setRoom(r.key); if (!multi) setPicks([]); return true
   }
 
-  if (choosing) return (
-    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="sheet calstep" role="dialog" aria-label="Pick a date" style={drag.box}>
-        <div className="wizhd" {...drag.handle}><h2>New Reservation</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
-        <div className="calstepbody">
-          <Calendar inline value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCapOk(null); setChoosing(false) }} />
+  if (choosing) {
+    const live = day.reservations.filter(r => !['cancelled', 'no_show'].includes(r.status) && r.kind !== 'waitlist')
+    const shut = closedReason(date, settings)
+    const evs = [...new Map(Object.values(day.roomStates).map(x => x.event).filter(Boolean).map(e => [e.id || e.name, e])).values()]
+    return (
+      <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+        <div className="sheet calstep" role="dialog" aria-label="Pick a date" style={drag.box}>
+          <div className="wizhd" {...drag.handle}><h2>New Reservation</h2><button className="x" onClick={onClose} aria-label="Close">×</button></div>
+          <div className="calstepbody">
+            <Calendar inline bare value={date} settings={settings} rooms={rooms} onPick={d => { setDate(d); setCapOk(null) }} />
+            <div className="dayinfo" aria-live="polite">
+              <h3>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
+              {shut ? <div className="dishut">{shut.replace(' today', '')}</div> : <>
+                {evs.map(e => <div key={e.id || e.name} className="dievent">{e.name}</div>)}
+                <div className="dirooms">
+                  {rooms.filter(r => r.tables.length).map(r => {
+                    const st = day.roomStates[r.key]
+                    return <div key={r.key} className={'diroom' + (st && !st.open ? ' off' : '')}><span className="dot" />{r.name}<small>{!day.ready ? '' : st && !st.open ? (st.event ? 'Event' : 'Closed') : 'Open'}</small></div>
+                  })}
+                </div>
+                {day.ready && <div className="dicount"><b>{live.length}</b> reservation{live.length === 1 ? '' : 's'} · <b>{live.reduce((n, r) => n + r.party_size, 0)}</b> covers</div>}
+              </>}
+            </div>
+          </div>
+          <div className="sheetft wizft">
+            <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+            <button className="btn big primary" style={{ flex: 2 }} onClick={() => setChoosing(false)}>Next ›</button>
+          </div>
         </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   if (sent) return (
     <Sheet title="Sent to Teresa" onClose={onClose} footer={<button className="btn big primary" style={{ flex: 1 }} onClick={onClose}>Done</button>}>
@@ -276,7 +303,11 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
             <div className="stack">
               <div className="timerow">
                 <TimeWheel value={t0} onChange={setTime} />
-                {secIssues.length > 0 && <div className="sidenote">{secIssues.map(i => <div key={i.text}>{i.text}</div>)}</div>}
+                {(lastBefore || firstAfter) && <div className="seatsugg">
+                  {lastBefore && <button className="btn" onClick={() => setTime(lastBefore)}>Last seating at <b>{fmtShort(lastBefore)}</b></button>}
+                  {firstAfter && <button className="btn" onClick={() => setTime(firstAfter)}>First seating at <b>{fmtShort(firstAfter)}</b></button>}
+                </div>}
+                {secIssues.filter(i => i.key !== 'hours').length > 0 && <div className="sidenote">{secIssues.filter(i => i.key !== 'hours').map(i => <div key={i.text}>{i.text}</div>)}</div>}
               </div>
             </div>
           )}
@@ -548,7 +579,7 @@ function WheelCol({ items, index, onIndex, label, loop }) {
 }
 
 /* Pop-out month calendar for the booking date. Days with events get a marker; closed days are dimmed. */
-function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
+export function Calendar({ value, settings, rooms, onPick, onClose, inline, past: allowPast, onToday, bare }) {
   const [month, setMonth] = useState(value.slice(0, 7))
   const [events, setEvents] = useState([])
   const [peek, setPeek] = useState(value)
@@ -556,7 +587,7 @@ function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
   useEffect(() => { loadEventRanges().then(setEvents).catch(() => {}) }, [])
   useEffect(() => {
     if (inline) return
-    const away = e => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.datebtn')) onClose() }
+    const away = e => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.calpop, .datebtn, .calopener')) onClose() }
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [onClose, inline])
@@ -574,7 +605,7 @@ function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
   return (
     <div className={'calpop' + (inline ? ' inline' : '')} ref={ref} role={inline ? undefined : 'dialog'} aria-label="Pick a date">
       <div className="calhd">
-        <button onClick={() => shift(-1)} aria-label="Previous month" disabled={month <= t.slice(0, 7)}>‹</button>
+        <button onClick={() => shift(-1)} aria-label="Previous month" disabled={!allowPast && month <= t.slice(0, 7)}>‹</button>
         <b>{first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>
         <button onClick={() => shift(1)} aria-label="Next month">›</button>
       </div>
@@ -582,7 +613,7 @@ function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
         {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="dow">{d}</span>)}
         {cells.map((d, i) => {
           if (!d) return <span key={i} />
-          const ev = evOn(d), closed = closedReason(d, settings), past = d < t
+          const ev = evOn(d), closed = closedReason(d, settings), past = !allowPast && d < t
           return (
             <button key={d} disabled={past} aria-label={d} aria-pressed={d === value}
               className={['day', d === value && 'sel', d === t && 'today', closed && 'closed', ev.length && 'ev'].filter(Boolean).join(' ')}
@@ -592,11 +623,12 @@ function Calendar({ value, settings, rooms, onPick, onClose, inline }) {
           )
         })}
       </div>
-      <div className="calnote">
+      {!bare && <div className="calnote">
         {peekClosed ? <span className="closedtxt">{peekClosed.replace(' today', '')}</span>
           : peekEv.length ? peekEv.map(e => <span key={e.id} className="evtxt">{e.name}{e.rooms.length ? ` · ${e.rooms.map(roomName).join(', ')}` : ''}</span>)
           : <span className="okday">{fmtDate(peek, { weekday: 'long', month: 'short', day: 'numeric' })}</span>}
-      </div>
+      </div>}
+      {onToday && value !== t && <button className="btn caltoday" onClick={onToday}>Today</button>}
     </div>
   )
 }

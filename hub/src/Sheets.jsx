@@ -158,8 +158,8 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
         <div className="rvsmall">
           {can(role, 'book') && <button className="btn sm" onClick={() => onEdit(r)}>Edit</button>}
           {(seated || st === 'partial') && <button className="btn sm" disabled={busy} onClick={unseat}>Unseat</button>}
-          {!done && can(role, 'book') && <button className="btn sm danger" onClick={() => setAskCancel(true)}>Cancel</button>}
-          {!done && <button className="btn sm" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
+          {!done && !seated && st !== 'partial' && can(role, 'book') && <button className="btn sm danger" onClick={() => setAskCancel(true)}>Cancel</button>}
+          {!done && !seated && st !== 'partial' && <button className="btn sm" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
         </div>
         {err && <div className="err">{err}</div>}
       </div>

@@ -8,7 +8,7 @@ import { useLocal, Sheet } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
-import { BookingModal } from './BookingModal.jsx'
+import { BookingModal, Calendar } from './BookingModal.jsx'
 import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
@@ -35,7 +35,7 @@ export default function App() {
   const [roomKey, setRoomKey] = useState(null)
   const [menu, setMenu] = useState(false)
   const [unlocked, setUnlocked] = useState(() => { try { return sessionStorage.getItem('hub.unlocked') === '1' } catch { return false } })
-  const dateInput = useRef(null)
+  const [calOpen, setCalOpen] = useState(false)
   const [listW, setListW] = useLocal('hub.listW', 400)
   const [listOpen, setListOpen] = useLocal('hub.listOpen', true)
   const [panelId, setPanelId] = useState(null)
@@ -52,6 +52,25 @@ export default function App() {
     document.addEventListener('visibilitychange', vis)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis) }
   }, [])
+
+  // New build check: on return to the screen and every few minutes. Reloads once nothing is open.
+  const [stale, setStale] = useState(false)
+  useEffect(() => {
+    const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src')
+    if (!mine) return
+    const check = async () => {
+      try {
+        const html = await (await fetch('/', { cache: 'no-store' })).text()
+        const m = html.match(/src="(\/assets\/[^"]+\.js)"/)
+        if (m && m[1] !== mine) setStale(true)
+      } catch { /* offline: try again later */ }
+    }
+    const id = setInterval(check, 4 * 60000)
+    const vis = () => document.visibilityState === 'visible' && check()
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis) }
+  }, [])
+  useEffect(() => { if (stale && !sheet && !menu && !calOpen && page === 'host') window.location.reload() }, [stale, sheet, menu, calOpen, page])
 
   const act = useMemo(() => actions(day.reload), [day.reload])
   const settings = day.settings || {}
@@ -85,13 +104,17 @@ export default function App() {
   const sheetRes = sheet?.kind === 'res' && day.reservations.find(r => r.id === sheet.id)
   const panelRes = panelId && day.reservations.find(r => r.id === panelId)
   const wide = () => typeof window !== 'undefined' && window.innerWidth > 760 && showView === 'split'
+  const dateCal = calOpen && (
+    <Calendar past value={date} settings={settings} rooms={rooms} onClose={() => setCalOpen(false)}
+      onPick={d => { setDate(d); setCalOpen(false) }} onToday={() => { setDate(today()); setCalOpen(false) }} />
+  )
   const serviceBar = () => (
     <div className="servicebar hide-sm">
       <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
       {can(role, 'personal') && <button className="notesbtn" onClick={() => open({ kind: 'tonight' })}>{date === today() ? 'Tonight' : 'Staff'}<span className="srvcount">{serversOn.length}</span></button>}
-      <div className="datenav">
+      <div className="datenav">{calOpen === 'bar' && dateCal}
         <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
-        <button className="mid" onClick={pickDate}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
+        <button className="mid calopener" aria-haspopup="dialog" aria-expanded={!!calOpen} onClick={() => setCalOpen(calOpen ? false : 'bar')}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
         <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
       </div>
       <div className="seg light" role="group" aria-label="Service">
@@ -108,8 +131,7 @@ export default function App() {
       if (wide()) { setPanelId(s.res.id); setListOpen(true); return }
       return openRes(s.res)
     }
-    if (can(role, 'book')) return open({ kind: 'form', initial: { room: rm.key, tables: [t.id], service_date: date }, fromTable: { room: rm.key, table: t.id } })
-    if (date === today()) open({ kind: 'walkin', preset: { room: rm.key, tables: [t.id] } })
+    open({ kind: 'tablecard', room: rm.key, table: t.id })
   }
   const onQuick = async (r, a) => {
     if (a === 'reserve') return act.setStatus(r.id, 'reserved')
@@ -122,7 +144,6 @@ export default function App() {
   const pillProps = { role,  diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
   const tableOf = (rk, tid) => rooms.find(r => r.key === rk)?.tables.find(t => t.id === tid)
 
-  const pickDate = () => dateInput.current?.showPicker?.() ?? dateInput.current?.click()
   const listCol = (
     <section className="listcol">
       <div className="listhd">
@@ -162,7 +183,6 @@ export default function App() {
       <header className="hdr">
         <span className="brand">Clubhouse</span>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
-        <input ref={dateInput} type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className="hiddeninput" tabIndex={-1} aria-hidden="true" />
         <select className="hbtn hide-sm" value={page === 'host' ? view : ''} aria-label="View" onChange={e => { setView(e.target.value); setPage('host') }}>
           {page !== 'host' && <option value="" disabled>View…</option>}
           {VIEWS.map(v => <option key={v.key} value={v.key} style={{ color: '#1C1008' }}>{v.label}</option>)}
@@ -177,14 +197,15 @@ export default function App() {
             {ROLES.map(r => <option key={r.key} value={r.key} style={{ color: '#1C1008' }}>{r.label}</option>)}
           </select>
         </label>
+        <button className="hbtn icon hide-sm" onClick={() => window.location.reload()} aria-label="Refresh" title="Refresh">↻</button>
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
         <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Notes">Notes{day.notes.length ? <i className="hdot green" /> : null}</button>
         <button className="hbtn icon show-sm" onClick={() => setMenu(true)} aria-label="More">⋯</button>
       </header>
       <div className="mobdate show-flex-sm">
-        <div className="datenav">
+        <div className="datenav">{calOpen === 'mob' && dateCal}
           <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
-          <button className="mid" onClick={pickDate}><b>{fmtDate(date)}</b>{date === today() && <small>TODAY</small>}</button>
+          <button className="mid calopener" aria-haspopup="dialog" aria-expanded={!!calOpen} onClick={() => setCalOpen(calOpen ? false : 'mob')}><b>{fmtDate(date)}</b>{date === today() && <small>TODAY</small>}</button>
           <button onClick={() => setDate(addDays(date, 1))} aria-label="Next day">›</button>
         </div>
         <div className="seg light" role="group" aria-label="Service">
@@ -230,6 +251,26 @@ export default function App() {
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}
         onWalkin={sheet.fromTable && date === today() ? () => open({ kind: 'walkin', preset: { room: sheet.fromTable.room, tables: [sheet.fromTable.table] } }) : undefined} />}
+      {sheet?.kind === 'tablecard' && (() => {
+        const rm = rooms.find(r => r.key === sheet.room), t = tableOf(sheet.room, sheet.table)
+        const srv = serverOf({ room: sheet.room, meal })
+        const preset = { room: sheet.room, tables: [sheet.table] }
+        const canBook = can(role, 'book'), canWalk = date === today()
+        return (
+          <Sheet title={`Table ${t?.label || sheet.table}`} sub={`${rm?.name} · ${t?.seats || 0} seats`} onClose={close}
+            footer={<>
+              <button className="btn big" style={{ flex: 1 }} onClick={close}>Cancel</button>
+              {canWalk && <button className="btn big" style={{ flex: 1 }} onClick={() => open({ kind: 'walkin', preset })}>Seat Walk-In</button>}
+              {canBook && <button className="btn big primary" style={{ flex: 1 }} onClick={() => open({ kind: 'newres', preset: { ...preset, date } })}>Make Reservation</button>}
+            </>}>
+            <div className="tcard">
+              <div><span>Reservation</span><b className="muted">No reservation assigned</b></div>
+              <div><span>Server</span><b className={srv ? '' : 'muted'}>{srv ? srv.name : 'No server assigned'}</b></div>
+            </div>
+          </Sheet>
+        )
+      })()}
+      {sheet?.kind === 'newres' && <BookingModal mode="reservation" preset={sheet.preset} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'waitlist' && <BookingModal mode="waitlist" ctx={ctx} act={act} onClose={close} onSaved={close} />}
       {sheet?.kind === 'walkin' && <BookingModal mode="walkin" ctx={ctx} act={act} preset={sheet.preset} onClose={close} onSaved={close} />}
       {sheetRes && <ReservationSheet key={sheetRes.id} r={sheetRes} ctx={ctx} act={act} startSeat={sheet.seat} onClose={close} onEdit={r => open({ kind: 'form', initial: r })} />}
@@ -249,6 +290,7 @@ export default function App() {
             <a className="btn big" href={FLOORPLANS_URL} target="_blank" rel="noreferrer">Floor plans</a>
             {can(role, 'personal') && <button className="btn big" onClick={() => { open({ kind: 'tonight' }); setMenu(false) }}>{date === today() ? 'Tonight' : 'Staff'}</button>}
             {can(role, 'settings') && <button className="btn big" onClick={() => { setPage('settings'); setMenu(false) }}>Settings</button>}
+            <button className="btn big" onClick={() => window.location.reload()}>Refresh</button>
           </div>
         </Sheet>
       )}
