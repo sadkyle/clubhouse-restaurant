@@ -56,6 +56,16 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const [partialAsk, setPartialAsk] = useState(null)
   const [tabOpen, setTabOpen] = useState(false)
   const drag = useDragBox()
+  // iPad keyboard (trial): fit the window to the space above the keyboard and tuck the section bar and notes away.
+  const [kb, setKb] = useState(null)
+  const [inNotes, setInNotes] = useState(false)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const f = () => setKb(window.innerHeight - vv.height > 120 ? { h: Math.round(vv.height), top: Math.round(vv.offsetTop) } : null)
+    vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f()
+    return () => { vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f) }
+  }, [])
   const [family, setFamily] = useState([])
   useEffect(() => {
     let live = true
@@ -242,11 +252,11 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const roomServer = roomObj && (() => { const sc = day.sections?.find(x => x.room === room && x.meal === ctx.meal); return sc && (ctx.servers || []).find(x => x.id === sc.server_id) })()
   const secIssues = issues.filter(i => (i.step === 1 && cur === 'Party') || (i.step === 2 && cur === 'Time') || (i.step === 3 && (cur === 'Table' || cur === 'Room')))
   const mapOn = (cur === 'Table') && roomObj && day.ready
-  const map = roomObj && <FloorMap room={roomObj} state={{ ...(day.roomStates[room] || { open: true }), open: true, event: null }} ctx={mapCtx} types={ctx.types} highlight={picks.filter(p => p.room === room).map(p => p.id)} onTable={pickTable} />
+  const map = roomObj && <FloorMap numbers room={roomObj} state={{ ...(day.roomStates[room] || { open: true }), open: true, event: null }} ctx={mapCtx} types={ctx.types} highlight={picks.filter(p => p.room === room).map(p => p.id)} onTable={pickTable} />
 
   return (
-    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="sheet wizard" role="dialog" aria-label={M.title} style={drag.box}>
+    <div className={'scrim' + (kb ? ' kbd' : '')} style={kb ? { top: kb.top, height: kb.h, bottom: 'auto' } : undefined} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className={'sheet wizard' + (kb && !inNotes ? ' kbtuck' : '')} role="dialog" aria-label={M.title} style={kb ? { height: kb.h - 12, maxHeight: kb.h - 12 } : drag.box}>
         <div className={'wizhd' + (isRes ? ' withdate' : '')} {...drag.handle}>
           <div className="titlesel">
             <button className="titlebtn" aria-haspopup="listbox" aria-expanded={tabOpen} onClick={() => setTabOpen(!tabOpen)}><h2>{tabTitle(T, M)}</h2><i>▾</i></button>
@@ -391,7 +401,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
 
         <div className="notesbar">
           <label htmlFor="bm-notes">Details and notes</label>
-          <input id="bm-notes" ref={noteRef} className="in" value={notes} onChange={e => setNotes(e.target.value)} />
+          <input id="bm-notes" ref={noteRef} className="in" value={notes} onChange={e => setNotes(e.target.value)} onFocus={() => setInNotes(true)} onBlur={() => setInNotes(false)} />
         </div>
 
         <div className="sheetft wizft">

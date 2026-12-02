@@ -6,7 +6,7 @@ import { roomPath, tinfo, isRound, isSvc, seatSlots, comboChairs, chairCounts, s
 
 const PAD = 22
 
-export function FloorMap({ room, state, ctx, types, onTable, highlight = [] }) {
+export function FloorMap({ room, state, ctx, types, onTable, highlight = [], numbers }) {
   const closed = !state.open
   const evRoom = state.event?.data?.rooms?.[room.key]
   const items = closed && evRoom?.items ? evRoom.items : room.items
@@ -16,6 +16,7 @@ export function FloorMap({ room, state, ctx, types, onTable, highlight = [] }) {
   const sorted = [...items].sort((a, b) => order(a) - order(b))
   return (
     <svg className="tmap" viewBox={`${-PAD} ${-PAD} ${room.w + PAD * 2} ${room.h + PAD * 2}`} style={{ width: '100%', height: '100%' }} role="img" aria-label={`${room.name} floor plan`}>
+      <defs><pattern id="pstripe" patternUnits="userSpaceOnUse" width="14" height="14" patternTransform="rotate(45)"><rect width="14" height="14" fill="#1E4A8C" /><rect width="7" height="14" fill="#173D75" /></pattern></defs>
       <path className="floor" d={roomPath(room)} />
       <path className="wall" d={roomPath(room)} />
       {fixtures.map(f => <Item key={f.id} it={f} types={types} stats={stats} fixture />)}
@@ -23,7 +24,7 @@ export function FloorMap({ room, state, ctx, types, onTable, highlight = [] }) {
         if (it.kind !== 'table') return <Item key={it.id} it={it} types={types} stats={stats} />
         const id = String(it.label || it.id)
         const s = closed || !it.label ? null : tableStatus(room.key, id, { ...ctx, roomOpen: true })
-        return <Table key={it.id} t={it} types={types} s={s} hl={highlight.includes(id)}
+        return <Table key={it.id} t={it} types={types} s={s} hl={highlight.includes(id)} room={room.key} numbers={numbers}
           onClick={s && !isSvc(tinfo(it, types)) ? () => onTable({ id, label: String(it.label) }, s) : undefined} />
       })}
     </svg>
@@ -40,7 +41,7 @@ function Chair({ x, y, rot, kind }) {
   )
 }
 
-function Table({ t, types, s, hl, onClick }) {
+function Table({ t, types, s, hl, onClick, room, numbers }) {
   const T = tinfo(t, types)
   const svc = isSvc(T)
   const slots = T.combo && !t.sides ? comboChairs(t, types) : seatSlots(T, t.seats, t.seatRot, t.sides)
@@ -51,21 +52,27 @@ function Table({ t, types, s, hl, onClick }) {
   const showSub = false // seat counts stay in T's Tables; the host map shows table numbers only
   fs = fit.fs
   const st = s?.status || ''
-  const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (hl ? ' hl' : '') }
-  // Reserved or sat: party and time sit inside the table under a smaller number; the tag below holds the name.
+  const partial = st === 'sat' && s.res?.status === 'partial'
+  const body = { className: 'tbody' + (st ? ` ts-${st}` : '') + (partial ? ' ts-partial' : '') + (hl ? ' hl' : '') }
+  // Reserved: party size on top, time below, no number. Sat: number on the top line, second line kept for a note.
   const res = s?.res && (st === 'sat' || st === 'reserved') ? s.res : null
+  const booked = !numbers && st === 'reserved' && res
   const tag = res ? res.name.split(' ').slice(-1)[0] : ''
-  const inner = res ? `${res.party_size} at ${fmtShort(res.time)}` : ''
   const rot = ((t.rot || 0) % 180 + 180) % 180
-  const across = (isRound(T) ? T.w * 0.78 : (rot > 45 && rot < 135 ? T.h : T.w) * 0.9) - 4
-  const fsIn = res ? clamp(Math.min(fs * 0.9, across / (inner.length * 0.56)), 6, 13) : 0
-  const fsNum = res ? clamp(Math.min(fs * 0.72, fsIn * 1.05), 6, 11) : fs
-  const tagW = tag.length * 6.4 + 14
-  const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 9
+  const upright = rot > 45 && rot < 135
+  const across = (isRound(T) ? T.w * 0.74 : (upright ? T.h : T.w) * 0.88) - 2
+  const tall = (isRound(T) ? T.w * 0.74 : (upright ? T.w : T.h) * 0.86) - 2
+  const pTxt = booked ? String(res.party_size) : '', tTxt = booked ? fmtShort(res.time) : ''
+  const fsP = booked ? clamp(Math.min(tall * 0.56, across / (pTxt.length * 0.62)), 8, 34) : 0
+  const fsT = booked ? clamp(Math.min(tall * 0.36, across / (tTxt.length * 0.56)), 7, 20) : 0
+  const satTop = st === 'sat' && res
+  const tagW = tag.length * 7.6 + 16
+  const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 11
   return (
     <g className={'item table' + (svc ? ' svc' : '') + (onClick ? ' live' : '')} onClick={onClick}
+      data-tid={onClick && !svc ? String(t.label) : undefined} data-room={onClick && !svc ? room : undefined}
       role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
-      aria-label={onClick ? `Table ${t.label}, ${st}${res ? `, ${res.name}, ${inner}` : ''}` : undefined}>
+      aria-label={onClick ? `Table ${t.label}, ${st}${res ? `, ${res.name}, ${res.party_size} at ${fmtShort(res.time)}` : ''}` : undefined}>
       <g transform={`translate(${t.x} ${t.y}) rotate(${t.rot || 0})`}>
         {slots.map((sl, i) => (t.cs && t.cs[i] === 'x') ? null : <Chair key={i} {...sl} kind={t.cs && t.cs[i]} />)}
         {T.combo ? t.parts.map((p, i) => {
@@ -77,17 +84,17 @@ function Table({ t, types, s, hl, onClick }) {
           return t.parts.map((p, i) => { cum += p.ext; return i < t.parts.length - 1 ? <line key={i} className="seam" x1={cum} y1={-T.h / 2 + 2} x2={cum} y2={T.h / 2 - 2} /> : null })
         })()}
         <g transform={`rotate(${-(t.rot || 0)})`}>
-          {res ? <>
-            <text className="tlabel num small" fontSize={fsNum} y={-fsIn * 0.62}>{t.label}</text>
-            <text className="tlabel inres" fontSize={fsIn} y={fsNum * 0.62}>{inner}</text>
-          </> : fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num')} fontSize={fs} y={nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
+          {booked ? <>
+            <text className="tlabel party" fontSize={fsP} y={-(fsT * 0.55) - 1}>{pTxt}</text>
+            <text className="tlabel ttime" fontSize={fsT} y={fsP * 0.5 + 1}>{tTxt}</text>
+          </> : fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num') + (partial ? ' onpartial' : '')} fontSize={fs} y={satTop ? -fs * 0.6 : nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
           {showSub && <text className="tseats" fontSize={fs * (minD < 40 ? 0.52 : 0.62)} y={fs * (minD < 40 ? 0.7 : 0.75)}>{seatNum(cc.n, cc.hc)}</text>}
         </g>
       </g>
       {tag && (
         <g transform={`translate(${t.x} ${t.y + tagY})`}>
-          <rect className={`gbr ts-${st}`} x={-tagW / 2} y="-9" width={tagW} height="18" rx="3" />
-          <text className="gbt" textAnchor="middle" fontSize="11" y="0.5">{tag}</text>
+          <rect className={`gbr ts-${st}`} x={-tagW / 2} y="-11" width={tagW} height="22" rx="3" />
+          <text className="gbt" textAnchor="middle" fontSize="13" y="0.5">{tag}</text>
         </g>
       )}
     </g>

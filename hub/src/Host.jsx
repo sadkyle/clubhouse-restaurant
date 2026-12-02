@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { fmtTime, dayFlag } from './lib/time.js'
 import { lastFirst } from './lib/names.js'
 import { occasionLabel, fullName } from './lib/rules.js'
@@ -40,7 +40,7 @@ function markers(r, ppl, date, personal) {
   return out
 }
 
-export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick }) {
+export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableState, onOpen, onQuick, focusId, onFocus, onAct, onDrop }) {
   const list = diners.filter(d => d.reservation_id === r.id)
   const live = d => (d.person_id && people[d.person_id] ? fullName(people[d.person_id]) : d.name)
   const names = list.length ? list.map(d => (d.person_id ? lf(live(d)) : d.name)) : [lf(r.account_id && people[r.account_id] ? fullName(people[r.account_id]) : r.name)]
@@ -52,9 +52,21 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
   const isWait = r.status === 'waitlist'
   const isSeated = r.status === 'seated' || r.status === 'partial'
   const quick = (e, a) => { e.stopPropagation(); onQuick(r, a) }
+  const open = focusId === r.id
+  const drag = useTableDrag(r, onDrop)
+  const st = r.status, waiting = st === 'reserved' || st === 'waitlist'
+  const acts = !onAct ? [] : [
+    waiting && !r.arrival && ['arrived', 'Arrived'],
+    st === 'waitlist' && ['reserve', 'Reserve'],
+    waiting && r.party_size > 1 && ['partial', 'Partially seat'],
+    waiting && ['seat', 'Seat', 'primary'],
+    st === 'partial' && ['seat', 'Seat the rest', 'primary'],
+    (st === 'partial' || st === 'seated') && ['finish', 'Finished', 'finish'],
+    ['details', 'Details'],
+  ].filter(Boolean)
   return (
-    <div className={`pill st-${r.status}` + (r.arrival && ['reserved', 'waitlist'].includes(r.status) ? ' arr' : '')}>
-      <button className="pillmain" onClick={() => onOpen(r)}>
+    <div className={`pill st-${r.status}` + (r.arrival && ['reserved', 'waitlist'].includes(r.status) ? ' arr' : '') + (open ? ' focus' : '')} data-res={r.id}>
+      <button className="pillmain" onClick={() => (drag.wasDrag() ? null : onFocus ? onFocus(open ? null : r) : onOpen(r))} {...drag.handlers}>
         <div className="l">
           <div className="line1">
             <span className="ptime">{isWait ? 'Wait list' : fmtTime(r.time)}</span>
@@ -73,13 +85,76 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
           <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
         </div>
       </button>
-      {isWait && (
+      {open && acts.length > 0 && (
+        <div className="pillacts">
+          {acts.map(([k, l, c]) => <button key={k} className={'btn' + (c ? ' ' + c : '')} onClick={() => onAct(r, k)}>{l}</button>)}
+        </div>
+      )}
+      {isWait && !open && (
         <div className="quick">
           {isWait && <><button onClick={e => quick(e, 'reserve')}>Reserve</button><button onClick={e => quick(e, 'seat')}>Seat now</button></>}
         </div>
       )}
     </div>
   )
+}
+
+// Drag a pill onto a floor table. Mouse: press and move. Touch: hold, then move.
+function useTableDrag(r, onDrop) {
+  const st = useRef(null)
+  const moved = useRef(false)
+  const findTable = (x, y) => document.elementFromPoint(x, y)?.closest?.('.floorwrap [data-tid]')
+  const begin = (x, y) => {
+    const g = document.createElement('div')
+    g.className = 'dragghost'; g.textContent = `${lastFirst(r.name)} · ${r.party_size}`
+    document.body.appendChild(g); document.body.classList.add('dragging')
+    st.current.ghost = g; moved.current = true; place(x, y)
+  }
+  const place = (x, y) => {
+    const s = st.current
+    s.ghost.style.left = x + 'px'; s.ghost.style.top = y + 'px'
+    const t = findTable(x, y)
+    if (s.over !== t) { s.over?.classList.remove('dropon'); t?.classList.add('dropon'); s.over = t }
+  }
+  const end = (x, y) => {
+    const s = st.current; st.current = null
+    if (!s) return
+    clearTimeout(s.timer)
+    if (s.ghost) {
+      s.ghost.remove(); document.body.classList.remove('dragging'); s.over?.classList.remove('dropon')
+      const t = findTable(x, y)
+      if (t) onDrop(r, t.dataset.room, t.dataset.tid)
+      setTimeout(() => { moved.current = false }, 0)
+    }
+  }
+  if (!onDrop) return { handlers: {}, wasDrag: () => false }
+  const handlers = {
+    onPointerDown: e => {
+      if (e.button) return
+      moved.current = false
+      const touch = e.pointerType !== 'mouse'
+      st.current = { x: e.clientX, y: e.clientY, touch, id: e.pointerId }
+      if (touch) st.current.timer = setTimeout(() => { if (st.current) { st.current.armed = true; begin(st.current.x, st.current.y); navigator.vibrate?.(15) } }, 380)
+      const mv = ev => {
+        const s = st.current; if (!s) return
+        if (s.ghost) { ev.preventDefault?.(); return place(ev.clientX ?? ev.touches?.[0]?.clientX, ev.clientY ?? ev.touches?.[0]?.clientY) }
+        const cx = ev.clientX ?? ev.touches?.[0]?.clientX, cy = ev.clientY ?? ev.touches?.[0]?.clientY
+        if (Math.hypot(cx - s.x, cy - s.y) > 8) { if (s.touch) { clearTimeout(s.timer); st.current = null } else begin(cx, cy) }
+      }
+      const up = ev => {
+        const c = ev.changedTouches?.[0]
+        end(ev.clientX ?? c?.clientX, ev.clientY ?? c?.clientY)
+        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel)
+        window.removeEventListener('touchmove', tmv); window.removeEventListener('touchend', up)
+      }
+      const cancel = ev => { if (!st.current?.ghost) up(ev) }
+      const tmv = ev => { if (st.current?.ghost) { ev.preventDefault(); mv(ev) } }
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel)
+      if (touch) { window.addEventListener('touchmove', tmv, { passive: false }); window.addEventListener('touchend', up) }
+    },
+    onContextMenu: e => { if (st.current) e.preventDefault() },
+  }
+  return { handlers, wasDrag: () => moved.current }
 }
 
 export function ResList({ reservations, onAdd, ...p }) {

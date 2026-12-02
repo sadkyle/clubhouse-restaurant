@@ -22,7 +22,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const lead = people[r.account_id]
   const todays = ppl.flatMap(p => [dayFlag(p.birthday, date) === 'today' && `${p.first_name}'s birthday`, dayFlag(p.anniversary, date) === 'today' && `${fullName(p)}'s anniversary`]).filter(Boolean)
   const [celebrate, setCelebrate] = useState(() => todays.length > 0 && !seen.has(r.id))
-  const [confirm, setConfirm] = useState(startSeat ? 'seated' : null)     // 'seated' | 'partial'
+  const [confirm, setConfirm] = useState(startSeat === 'partial' ? 'partial' : startSeat ? 'seated' : null)     // 'seated' | 'partial'
   const [askCancel, setAskCancel] = useState(false)
   const [pickSrv, setPickSrv] = useState(false)
   const [profile, setProfile] = useState(null)

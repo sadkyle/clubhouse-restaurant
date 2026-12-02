@@ -38,7 +38,11 @@ export default function App() {
   const [calOpen, setCalOpen] = useState(false)
   const [listW, setListW] = useLocal('hub.listW', 400)
   const [listOpen, setListOpen] = useLocal('hub.listOpen', true)
-  const [panelId, setPanelId] = useState(null)
+  const [panel, setPanel] = useState(null)      // { id, seat }
+  const panelId = panel?.id
+  const setPanelId = id => setPanel(id ? { id } : null)
+  const [focusId, setFocusId] = useState(null)
+  const [moveAsk, setMoveAsk] = useState(null)
 
   // Roll the service date over at midnight when it was showing today.
   const lastToday = useRef(today())
@@ -103,11 +107,41 @@ export default function App() {
   const openRes = (r, extra = {}) => open({ kind: 'res', id: r.id, ...extra })
   const sheetRes = sheet?.kind === 'res' && day.reservations.find(r => r.id === sheet.id)
   const panelRes = panelId && day.reservations.find(r => r.id === panelId)
+  const focusRes = focusId && mealRes.find(r => r.id === focusId)
+  const onFocus = r => {
+    setFocusId(r ? r.id : null)
+    if (r && r.room && rooms.some(x => x.key === r.room)) setRoomKey(tableRefs(r).find(t => t.room)?.room || r.room)
+  }
+  const showRes = (r, seat) => openRes(r, seat ? { seat } : {})
+  const onAct = async (r, a) => {
+    if (a === 'details') return showRes(r)
+    if (a === 'seat') return showRes(r, 'seated')
+    if (a === 'partial') return showRes(r, 'partial')
+    if (a === 'arrived') return act.saveReservation({ id: r.id, arrival: 'arrived', arrived: r.party_size })
+    if (a === 'reserve') return act.setStatus(r.id, 'reserved')
+    if (a === 'finish') return onQuick(r, 'finish')
+  }
+  const moveTo = async (r, rk, tid) => {
+    const keep = tableRefs(r).filter(t => !(t.room === rk && t.id === tid))
+    const rm = rooms.find(x => x.key === rk)
+    await act.saveReservation({ id: r.id, room: rk, tables: [tid] })
+    if (['seated', 'partial'].includes(r.status)) for (const t of keep) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: null })
+    setFocusId(r.id); if (rm) setRoomKey(rk)
+  }
+  const onDrop = (r, rk, tid) => {
+    if (!can(role, 'book') && r.status !== 'waitlist') return
+    const rm = rooms.find(x => x.key === rk)
+    const s = tableStatus(rk, tid, { ...ctx, roomOpen: roomStates[rk]?.open })
+    if (s.res?.id === r.id) return
+    if ((s.status === 'sat' && s.res) || s.status === 'blocked' || s.status === 'dirty') return setMoveAsk({ r, rk, tid, text: s.status === 'sat' ? `${s.res.name} is seated at table ${tid}.` : `Table ${tid} is ${s.status}.`, room: rm?.name })
+    moveTo(r, rk, tid)
+  }
   const wide = () => typeof window !== 'undefined' && window.innerWidth > 760 && showView === 'split'
   const dateCal = calOpen && (
     <Calendar past value={date} settings={settings} rooms={rooms} onClose={() => setCalOpen(false)}
       onPick={d => { setDate(d); setCalOpen(false) }} onToday={() => { setDate(today()); setCalOpen(false) }} />
   )
+  const backToday = date !== today() && <button className="backtoday" onClick={() => { setDate(today()); setCalOpen(false) }}>Back to today</button>
   const serviceBar = () => (
     <div className="servicebar hide-sm">
       <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
@@ -120,6 +154,7 @@ export default function App() {
       <div className="seg light" role="group" aria-label="Service">
         {['lunch', 'dinner'].map(m => <button key={m} className={meal === m ? 'on' : ''} onClick={() => setMeal(m)}>{m === 'lunch' ? 'Lunch' : 'Dinner'}</button>)}
       </div>
+      {backToday}
     </div>
   )
 
@@ -144,6 +179,7 @@ export default function App() {
   const pillProps = { role,  diners: day.diners, people: day.people, rooms, serverOf, date, tableState: day.tableState, onOpen: r => openRes(r), onQuick }
   const tableOf = (rk, tid) => rooms.find(r => r.key === rk)?.tables.find(t => t.id === tid)
 
+  const showView = page === 'host' ? view : null
   const listCol = (
     <section className="listcol">
       <div className="listhd">
@@ -155,31 +191,40 @@ export default function App() {
       </div>
       {view === 'list' && serviceBar()}
       {panelRes
-        ? <ReservationSheet inline key={panelRes.id} r={panelRes} ctx={ctx} act={act} onClose={() => setPanelId(null)} onEdit={r => open({ kind: 'form', initial: r })} />
-        : <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} />}
+        ? <ReservationSheet inline key={panelRes.id + (panel.seat || '')} r={panelRes} ctx={ctx} act={act} startSeat={panel.seat} onClose={() => setPanelId(null)} onEdit={r => open({ kind: 'form', initial: r })} />
+        : <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} focusId={focusId} onFocus={onFocus} onAct={onAct} onDrop={showView === 'split' ? onDrop : null} />}
     </section>
   )
-  const floorCol = room && (
+  const floorCol = room && closed ? (
+    <section className="floorcol">
+      {serviceBar()}
+      <div className="closedday"><div>Clubhouse closed today</div></div>
+    </section>
+  ) : room && (
     <section className="floorcol">
       {serviceBar()}
       <div className="roomtabs" role="tablist">
         {rooms.map(r => (
           <button key={r.key} role="tab" aria-selected={r.key === room.key} className={'roomtab' + (r.key === room.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}>
-            <span className={'dot' + (roomStates[r.key]?.open ? '' : ' off')} />{r.name}
+            {roomStates[r.key]?.event ? <>{r.name}<span className="evtag">{roomStates[r.key].event.name}</span></> : <><span className={'dot' + (roomStates[r.key]?.open ? '' : ' off')} />{r.name}</>}
           </button>
         ))}
       </div>
-      <div className="floorwrap">
-        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes) ? tablesIn(sheetRes || panelRes, room.key) : []} />
-        {!roomStates[room.key]?.open && <div className="closedmsg">{room.name} closed · {roomStates[room.key].reason}</div>}
+      <div className={'floorwrap' + (roomStates[room.key]?.open ? '' : ' shut')}>
+        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes || focusRes) ? tablesIn(sheetRes || panelRes || focusRes, room.key) : []} />
+        {!roomStates[room.key]?.open && (
+          <div className="shutcard">
+            <b>{roomStates[room.key].event ? roomStates[room.key].event.name : `${room.name} closed`}</b>
+            <span>{roomStates[room.key].event ? 'Private event' : roomStates[room.key].reason}</span>
+          </div>
+        )}
       </div>
       <div className="floorbar"><Legend /><span style={{ marginLeft: 'auto' }}>{live.length} parties · {covers} covers</span></div>
     </section>
   )
 
-  const showView = page === 'host' ? view : null
   return (
-    <div className="app" style={{ '--listw': listW + 'px' }}>
+    <div className={'app' + (date !== today() ? ' offday' : '')} style={{ '--listw': listW + 'px' }}>
       <header className="hdr">
         <span className="brand">Clubhouse</span>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
@@ -211,15 +256,10 @@ export default function App() {
         <div className="seg light" role="group" aria-label="Service">
           {['lunch', 'dinner'].map(m => <button key={m} className={meal === m ? 'on' : ''} onClick={() => setMeal(m)}>{m === 'lunch' ? 'Lunch' : 'Dinner'}</button>)}
         </div>
+        {backToday}
       </div>
 
-      {page === 'host' && (closed || day.events.length > 0 || day.error) && (
-        <div className={'banner' + (closed || day.error ? ' alert' : '')}>
-          {day.error && <span>Connection problem: {day.error}</span>}
-          {closed && <b>{closed}</b>}
-          {day.events.map(e => <span key={e.id}><b>Event:</b> {e.name} ({e.rooms.map(k => rooms.find(r => r.key === k)?.name).filter(Boolean).join(', ')})</span>)}
-        </div>
-      )}
+      {page === 'host' && day.error && <div className="banner alert"><span>Connection problem: {day.error}</span></div>}
       {page === 'host' && <DayNotesBanner notes={day.notes} onManage={() => open({ kind: 'notes' })} />}
 
       {page === 'settings' && <SettingsPage ctx={ctx} act={act} onClose={() => setPage('host')} />}
@@ -260,6 +300,7 @@ export default function App() {
           <Sheet title={`Table ${t?.label || sheet.table}`} sub={`${rm?.name} · ${t?.seats || 0} seats`} onClose={close}
             footer={<>
               <button className="btn big" style={{ flex: 1 }} onClick={close}>Cancel</button>
+              {can(role, 'book') && <button className="btn big" style={{ flex: 1 }} onClick={async () => { await act.setTable(date, meal, sheet.room, sheet.table, { status: 'blocked' }); close() }}>Block table</button>}
               {canWalk && <button className="btn big" style={{ flex: 1 }} onClick={() => open({ kind: 'walkin', preset })}>Seat Walk-In</button>}
               {canBook && <button className="btn big primary" style={{ flex: 1 }} onClick={() => open({ kind: 'newres', preset: { ...preset, date } })}>Make Reservation</button>}
             </>}>
@@ -279,6 +320,12 @@ export default function App() {
         const s = tableStatus(rm.key, t.id, { ...ctx, roomOpen: roomStates[rm.key]?.open })
         return <TableStateSheet room={rm} table={t} s={s} roomOpen={roomStates[rm.key]?.open} roomReason={roomStates[rm.key]?.reason} ctx={ctx} act={act} onClose={close} />
       })()}
+      {moveAsk && (
+        <Sheet title={`Move to table ${moveAsk.tid}?`} sub={moveAsk.room} onClose={() => setMoveAsk(null)}
+          footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setMoveAsk(null)}>Back</button><button className="btn big primary" style={{ flex: 2 }} onClick={() => { const m = moveAsk; setMoveAsk(null); moveTo(m.r, m.rk, m.tid) }}>Move anyway</button></>}>
+          <p style={{ margin: 0 }}>{moveAsk.text}</p>
+        </Sheet>
+      )}
       {sheet?.kind === 'notes' && <NotesSheet date={date} notes={day.notes} act={act} role={role} settings={settings} onClose={close} />}
       {menu && (
         <Sheet title="More" onClose={() => setMenu(false)}>
