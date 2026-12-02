@@ -57,10 +57,8 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
   const st = r.status, waiting = st === 'reserved' || st === 'waitlist'
   const acts = !onAct ? [] : [
     waiting && !r.arrival && ['arrived', 'Arrived'],
-    st === 'waitlist' && ['reserve', 'Reserve'],
-    waiting && r.party_size > 1 && ['partial', 'Partially seat'],
     waiting && ['seat', 'Seat', 'primary'],
-    st === 'partial' && ['seat', 'Seat the rest', 'primary'],
+    st === 'partial' && ['rest', 'Seat the rest', 'primary'],
     (st === 'partial' || st === 'seated') && ['finish', 'Finished', 'finish'],
     ['details', 'Details'],
   ].filter(Boolean)

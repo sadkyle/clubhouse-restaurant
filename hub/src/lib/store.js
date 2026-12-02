@@ -3,11 +3,13 @@ import { sb, res, must } from './supabase.js'
 import { loadFloor, loadEvents } from './floor.js'
 
 // Everything one service day needs, kept live across every device.
+const EMPTY_DAY = { reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [], onShift: [] }
+
 export function useDay(date) {
   const [floor, setFloor] = useState(null)
   const [settings, setSettings] = useState(null)
   const [servers, setServers] = useState([])
-  const [day, setDay] = useState({ reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [], onShift: [] })
+  const [day, setDay] = useState({ ...EMPTY_DAY, d: null })
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const dateRef = useRef(date)
@@ -31,7 +33,7 @@ export function useDay(date) {
       const plist = pids.length ? await must(res.from('people').select('*').in('id', pids)) : []
       const people = Object.fromEntries(plist.map(p => [p.id, p]))
       if (d !== dateRef.current) return
-      setDay({ reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.map(x => x.server_id) })
+      setDay({ d, reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.map(x => x.server_id) })
       setError('')
     } catch (e) { setError(e.message) }
   }, [])
@@ -65,7 +67,9 @@ export function useDay(date) {
     return () => { clearTimeout(t); clearInterval(poll); sb.removeChannel(ch); document.removeEventListener('visibilitychange', vis) }
   }, [loadDay, loadStatic])
 
-  return { floor, settings, servers, ...day, error, loaded: loaded && !!floor && !!settings, reload: loadDay, reloadStatic: loadStatic }
+  // A day's data only shows on its own date; while the next day loads, nothing from the old one lingers.
+  const fresh = day.d === date
+  return { floor, settings, servers, ...(fresh ? day : EMPTY_DAY), pending: !fresh, error, loaded: loaded && !!floor && !!settings, reload: loadDay, reloadStatic: loadStatic }
 }
 
 // Writes. Each one reloads so the acting screen updates even if live updates lag.

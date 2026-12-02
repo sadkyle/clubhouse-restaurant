@@ -355,3 +355,67 @@ export function PersonSheet({ person, ctx, onClose, onSaved }) {
   )
 }
 
+
+// List quick actions: small choosers in place of the full sheet.
+export function ArriveChooser({ r, ctx, act, onClose }) {
+  const areas = ctx.settings.waitingAreas?.length ? ctx.settings.waitingAreas : WAITING_AREAS
+  const [step, setStep] = useState('pick')
+  const [count, setCount] = useState(half(r.party_size))
+  const [got, setGot] = useState(null)
+  const [err, setErr] = useState('')
+  const save = where => act.saveReservation({ id: r.id, ...got, waiting_at: where }).then(onClose).catch(e => setErr(e.message))
+  const sub = `${lastFirst(r.name)} · ${r.party_size} guests`
+  return (
+    <Sheet title={step === 'where' ? 'Waiting at' : 'Arrived'} sub={sub} onClose={onClose}
+      footer={<>
+        {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
+        <button className="btn big" style={{ flex: 1 }} onClick={() => (step === 'pick' ? onClose() : setStep(step === 'where' && got.arrival === 'partial' ? 'count' : 'pick'))}>{step === 'pick' ? 'Cancel' : 'Back'}</button>
+        {step === 'count' && <button className="btn big primary" style={{ flex: 2 }} onClick={() => { setGot({ arrival: 'partial', arrived: count }); setStep('where') }}>Done</button>}
+        {step === 'where' && <button className="btn big" style={{ flex: 1 }} onClick={() => save('')}>Skip</button>}
+      </>}>
+      {step === 'pick' && <div className="choose2">
+        <button className="btn big primary" onClick={() => { setGot({ arrival: 'arrived', arrived: r.party_size }); setStep('where') }}>Whole party</button>
+        <button className="btn big" disabled={r.party_size < 2} onClick={() => setStep('count')}>Part of party</button>
+      </div>}
+      {step === 'count' && <div className="choosecount"><Stepper value={count} min={1} max={r.party_size - 1} onChange={setCount} /><span>of {r.party_size}</span></div>}
+      {step === 'where' && <div className="choosegrid">{areas.map(a => <button key={a} className="btn big" onClick={() => save(a)}>{a}</button>)}</div>}
+    </Sheet>
+  )
+}
+
+export function SeatChooser({ r, ctx, act, onClose, onFull }) {
+  const [some, setSome] = useState(false)
+  const [count, setCount] = useState(Math.max(1, Math.min(r.party_size - 1, (r.arrival === 'partial' && r.arrived) || half(r.party_size))))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const room = ctx.rooms.find(x => x.key === r.room)
+  const srv = ctx.serverOf(r)
+  const seat = async partial => {
+    setBusy(true); setErr('')
+    try {
+      await act.saveReservation({ id: r.id, arrival: '', waiting_at: '', status: partial ? 'partial' : 'seated', arrived: partial ? count : r.party_size, seated_at: r.seated_at || new Date().toISOString() })
+      for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: null })
+      onClose()
+    } catch (e) { setErr(e.message); setBusy(false) }
+  }
+  return (
+    <Sheet title={lastFirst(r.name)} sub={`${r.party_size} guests · ${fmtTime(r.time)}`} onClose={onClose}
+      footer={<>
+        {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
+        <button className="btn big" style={{ flex: 1 }} onClick={() => (some ? setSome(false) : onClose())}>{some ? 'Back' : 'Cancel'}</button>
+        {some && <button className="btn big primary" style={{ flex: 2 }} disabled={busy} onClick={() => seat(true)}>Done</button>}
+      </>}>
+      <div className="seatwhere">
+        <div className="sw-table">{r.tables.length ? `Table ${tableText(r)}` : 'No table assigned'}</div>
+        <div className="sw-room">{room?.name || 'No room assigned'}{srv ? ` · ${srv.name}` : ''}</div>
+        <button className="linkbtn" onClick={onFull}>{r.tables.length ? 'Change table' : 'Pick a table'}</button>
+      </div>
+      {!some
+        ? <div className="choose2">
+            <button className="btn big primary" disabled={busy} onClick={() => seat(false)}>Seat all</button>
+            <button className="btn big" disabled={r.party_size < 2} onClick={() => setSome(true)}>Seat some</button>
+          </div>
+        : <div className="choosecount"><Stepper value={count} min={1} max={r.party_size - 1} onChange={setCount} /><span>of {r.party_size}</span></div>}
+    </Sheet>
+  )
+}

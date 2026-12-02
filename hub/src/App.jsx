@@ -9,7 +9,7 @@ import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
 import { BookingModal, Calendar } from './BookingModal.jsx'
-import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner } from './Sheets.jsx'
+import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner, ArriveChooser, SeatChooser } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { DirectoryPage } from './Directory.jsx'
@@ -115,10 +115,9 @@ export default function App() {
   const showRes = (r, seat) => openRes(r, seat ? { seat } : {})
   const onAct = async (r, a) => {
     if (a === 'details') return showRes(r)
-    if (a === 'seat') return showRes(r, 'seated')
-    if (a === 'partial') return showRes(r, 'partial')
-    if (a === 'arrived') return act.saveReservation({ id: r.id, arrival: 'arrived', arrived: r.party_size })
-    if (a === 'reserve') return act.setStatus(r.id, 'reserved')
+    if (a === 'seat') return open({ kind: 'seatpick', id: r.id })
+    if (a === 'arrived') return open({ kind: 'arrive', id: r.id })
+    if (a === 'rest') return showRes(r, 'seated')
     if (a === 'finish') return onQuick(r, 'finish')
   }
   const moveTo = async (r, rk, tid) => {
@@ -192,33 +191,39 @@ export default function App() {
       {view === 'list' && serviceBar()}
       {panelRes
         ? <ReservationSheet inline key={panelRes.id + (panel.seat || '')} r={panelRes} ctx={ctx} act={act} startSeat={panel.seat} onClose={() => setPanelId(null)} onEdit={r => open({ kind: 'form', initial: r })} />
+        : day.pending ? <div className="listscroll" />
         : <ResList reservations={mealRes} onAdd={can(role, 'book') || date === today() ? () => open({ kind: 'add' }) : null} {...pillProps} focusId={focusId} onFocus={onFocus} onAct={onAct} onDrop={showView === 'split' ? onDrop : null} />}
     </section>
   )
-  const floorCol = room && closed ? (
+  // Closed day: the floor stays hidden unless a room has an event, and then only event rooms show.
+  const evRooms = rooms.filter(r => roomStates[r.key]?.event)
+  const tabRooms = closed ? evRooms : rooms
+  const shownRoom = tabRooms.includes(room) ? room : tabRooms[0]
+  const floorCol = room && (day.pending || (closed && !evRooms.length)) ? (
     <section className="floorcol">
       {serviceBar()}
-      <div className="closedday"><div>Clubhouse closed today</div></div>
+      {day.pending ? <div className="dayloading" aria-label="Loading"><span /><span /><span /></div> : <div className="closedday"><div>Clubhouse closed today</div></div>}
     </section>
-  ) : room && (
+  ) : shownRoom && (
     <section className="floorcol">
       {serviceBar()}
       <div className="roomtabs" role="tablist">
-        {rooms.map(r => (
-          <button key={r.key} role="tab" aria-selected={r.key === room.key} className={'roomtab' + (r.key === room.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}>
+        {tabRooms.map(r => (
+          <button key={r.key} role="tab" aria-selected={r.key === shownRoom.key} className={'roomtab' + (r.key === shownRoom.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}>
             {roomStates[r.key]?.event ? <>{r.name}<span className="evtag">{roomStates[r.key].event.name}</span></> : <><span className={'dot' + (roomStates[r.key]?.open ? '' : ' off')} />{r.name}</>}
           </button>
         ))}
       </div>
-      <div className={'floorwrap' + (roomStates[room.key]?.open ? '' : ' shut')}>
-        <FloorMap room={room} state={roomStates[room.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes || focusRes) ? tablesIn(sheetRes || panelRes || focusRes, room.key) : []} />
-        {!roomStates[room.key]?.open && (
+      <div className={'floorwrap' + (roomStates[shownRoom.key]?.open ? '' : ' shut')}>
+        <FloorMap room={shownRoom} state={roomStates[shownRoom.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes || focusRes) ? tablesIn(sheetRes || panelRes || focusRes, shownRoom.key) : []} />
+        {!roomStates[shownRoom.key]?.open && (
           <div className="shutcard">
-            <b>{roomStates[room.key].event ? roomStates[room.key].event.name : `${room.name} closed`}</b>
-            <span>{roomStates[room.key].event ? 'Private event' : roomStates[room.key].reason}</span>
+            <b>{roomStates[shownRoom.key].event ? roomStates[shownRoom.key].event.name : `${shownRoom.name} closed`}</b>
+            <span>{roomStates[shownRoom.key].event ? 'Private event' : roomStates[shownRoom.key].reason}</span>
           </div>
         )}
       </div>
+      {closed && <div className="closedstrip">Clubhouse closed today</div>}
       <div className="floorbar"><Legend /><span style={{ marginLeft: 'auto' }}>{live.length} parties · {covers} covers</span></div>
     </section>
   )
@@ -297,7 +302,7 @@ export default function App() {
         const preset = { room: sheet.room, tables: [sheet.table] }
         const canBook = can(role, 'book'), canWalk = date === today()
         return (
-          <Sheet title={`Table ${t?.label || sheet.table}`} sub={`${rm?.name} · ${t?.seats || 0} seats`} onClose={close}
+          <Sheet title="Open table" onClose={close}
             footer={<>
               <button className="btn big" style={{ flex: 1 }} onClick={close}>Cancel</button>
               {can(role, 'book') && <button className="btn big" style={{ flex: 1 }} onClick={async () => { await act.setTable(date, meal, sheet.room, sheet.table, { status: 'blocked' }); close() }}>Block table</button>}
@@ -305,12 +310,16 @@ export default function App() {
               {canBook && <button className="btn big primary" style={{ flex: 1 }} onClick={() => open({ kind: 'newres', preset: { ...preset, date } })}>Make Reservation</button>}
             </>}>
             <div className="tcard">
-              <div><span>Reservation</span><b className="muted">No reservation assigned</b></div>
-              <div><span>Server</span><b className={srv ? '' : 'muted'}>{srv ? srv.name : 'No server assigned'}</b></div>
+              <div className="tcnum">Table {t?.label || sheet.table}</div>
+              <div className="tcmeta">{t?.seats || 0} seats · {rm?.name}</div>
+              <div className="tcnone">No reservation assigned</div>
+              <div className="tcnone">{srv ? `Server: ${srv.name}` : 'No server assigned'}</div>
             </div>
           </Sheet>
         )
       })()}
+      {sheet?.kind === 'arrive' && day.reservations.find(r => r.id === sheet.id) && <ArriveChooser r={day.reservations.find(r => r.id === sheet.id)} ctx={ctx} act={act} onClose={close} />}
+      {sheet?.kind === 'seatpick' && day.reservations.find(r => r.id === sheet.id) && <SeatChooser r={day.reservations.find(r => r.id === sheet.id)} ctx={ctx} act={act} onClose={close} onFull={() => openRes(day.reservations.find(r => r.id === sheet.id), { seat: 'seated' })} />}
       {sheet?.kind === 'newres' && <BookingModal mode="reservation" preset={sheet.preset} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'waitlist' && <BookingModal mode="waitlist" ctx={ctx} act={act} onClose={close} onSaved={close} />}
       {sheet?.kind === 'walkin' && <BookingModal mode="walkin" ctx={ctx} act={act} preset={sheet.preset} onClose={close} onSaved={close} />}
