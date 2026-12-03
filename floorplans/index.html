@@ -3375,18 +3375,26 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   /* ---------- cloud (Supabase REST, open access for now) ---------- */
   var SB_URL = 'https://rwwequdlmndyitlsyhjb.supabase.co', SB_KEY = 'sb_publishable_d_xblB57nnyjJkdNSCcjGQ_mqXH0tfI', SB_SCHEMA = 'floorplans';
   var AUTHOR_KEY = 'applebrook-author', cloudRef = {};
+  function withTimeout(p, ms) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { var e = new Error('timeout'); e.name = 'TimeoutError'; rej(e); }, ms);
+      p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
   function sb(method, query, body, prefer) {
     var h = { apikey: SB_KEY };
     h[method === 'GET' || method === 'HEAD' ? 'Accept-Profile' : 'Content-Profile'] = SB_SCHEMA;
     if (body) h['Content-Type'] = 'application/json';
     if (prefer) h.Prefer = prefer;
-    return fetch(SB_URL + '/rest/v1/layouts' + query, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
+    var ac = window.AbortController ? new AbortController() : null, tm = ac ? setTimeout(function () { ac.abort(); }, 20000) : 0;
+    return fetch(SB_URL + '/rest/v1/layouts' + query, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, signal: ac ? ac.signal : undefined }).then(function (r) {
+      clearTimeout(tm);
       return r.text().then(function (t) {
         var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
         if (!r.ok) throw new Error(j && j.code === 'PGRST205' || r.status === 404 ? 'setup' : (j && j.message) || ('Error ' + r.status));
         return j;
       });
-    });
+    }, function (e) { clearTimeout(tm); throw e; });
   }
   function cloudMsg(e) {
     if (e && e.message === 'setup') return 'The cloud table is not set up yet. Run the SQL in Supabase first.';
@@ -3424,7 +3432,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   function failInd(e) { setSaveInd(e instanceof TypeError ? 'Offline, will retry' : 'Save failed, will retry'); }
   /* ---------- H drive: files on this computer are the master, the cloud holds the backup ---------- */
   var FS_OK = !!(window.showDirectoryPicker && window.showOpenFilePicker && window.indexedDB);
-  var fileHandle = null, fsRoot = null, PEND_KEY = 'applebrook-pending-v1', lastWrote = false, saving = false, flushing = false, ofPath = [];
+  var fileStalled = false, saveStart = 0, fileHandle = null, fsRoot = null, PEND_KEY = 'applebrook-pending-v1', lastWrote = false, saving = false, flushing = false, ofPath = [];
   function newId() {
     try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
     function h(n) { var o = ''; while (o.length < n) o += Math.floor(Math.random() * 16).toString(16); return o; }
@@ -3700,7 +3708,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     if (cur.sets) S.event.setRooms = cur.sets.filter(function (k) { return S.event.rooms.indexOf(k) >= 0; });
     S.event.sync = newId();
     var text = JSON.stringify(payload(), null, 2);
-    var wp = h ? writeHandle(h, text).then(function () { return writeExtraDays(text, h).then(function () { return true; }, function () { return true; }); }, function () { fileHandle = null; return false; }) : Promise.resolve(false);
+    var wp = h ? withTimeout(writeHandle(h, text), 20000).then(function () { return writeExtraDays(text, h).then(function () { return true; }, function () { return true; }); }, function (e) { fileHandle = null; fileStalled = !!(e && e.name === 'TimeoutError'); return false; }) : Promise.resolve(false);
     return wp.then(function (wrote) {
       var row = cloudBody(wrote);
       function offline() {
@@ -3720,12 +3728,13 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   /* One save: the file on this computer first (when it can), then the cloud backup. */
   function runSave(o) {
     o = o || {};
-    if (saving) return Promise.resolve('busy');
+    if (saving && Date.now() - saveStart < 150000) return Promise.resolve('busy');
+    if (saving && cfDlg.open) return Promise.resolve('busy');
     if (!S.event.cid) return Promise.resolve('fail');
-    saving = true;
+    saving = true; saveStart = Date.now(); fileStalled = false;
     var tp;
-    try { tp = getTarget(!!o.quiet); } catch (e) { tp = Promise.reject(e); }
-    return tp.then(function (h) { return h; }, function (e) { return (e && e.name === 'AbortError') ? 'cancel' : null; }).then(function (h) {
+    try { tp = withTimeout(getTarget(!!o.quiet), 25000); } catch (e) { tp = Promise.reject(e); }
+    return tp.then(function (h) { return h; }, function (e) { if (e && e.name === 'TimeoutError') fileStalled = true; return (e && e.name === 'AbortError') ? 'cancel' : null; }).then(function (h) {
       if (h === 'cancel') return 'cancel';
       var base = S.event.sync || '', cid = S.event.cid;
       return peekCloud(cid, base).then(function (cur) {
@@ -3740,6 +3749,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
   function saveToast(r) {
     if (r === 'queued') return 'File saved. The cloud backup sends when you are back online.';
     if (lastWrote) return 'File saved and backed up to cloud.';
+    if (fileStalled) return 'Saved to the cloud. The H drive file did not respond, so it still needs saving there.';
     if (FS_OK && !fsRoot) return 'Saved to the cloud. Set your floor plans folder in Settings to save files too.';
     return FS_OK ? 'Saved to the cloud. It still needs saving to your H drive.' : 'Saved to the cloud.';
   }
@@ -3874,7 +3884,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     S.conflict = false;
     runSave({}).then(function (r) {
       if (r === 'ok' || r === 'queued') toast(saveToast(r));
-      else if (r === 'fail') toast('Could not save. Check the connection and try again.');
+      else if (r === 'fail') toast(fileStalled ? 'The H drive file did not respond. Close anything using it and try again.' : 'Could not save. Check the connection and try again.');
       else if (r === 'busy') toast('Still saving...');
     });
   }
@@ -3999,7 +4009,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       S.conflict = false;
       runSave({}).then(function (r) {
         if (r === 'ok' || r === 'queued') { toast(saveToast(r)); cb(); }
-        else if (r === 'fail') toast('Could not save. Check the connection and try again.');
+        else if (r === 'fail') toast(fileStalled ? 'The H drive file did not respond. Close anything using it and try again.' : 'Could not save. Check the connection and try again.');
       });
       return;
     }
