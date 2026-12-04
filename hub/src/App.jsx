@@ -14,7 +14,7 @@ import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { DirectoryPage } from './Directory.jsx'
 
-const FLOORPLANS_URL = 'https://clubhouse-restaurant-floorplans.vercel.app'
+const FLOORPLANS_URL = '/floorplans/'
 const VIEWS = [
   { key: 'split', label: 'Split view' },
   { key: 'list', label: 'List view' },
@@ -23,12 +23,13 @@ const VIEWS = [
   { key: 'somm', label: 'Somm / Manager' },
 ]
 
-export default function App() {
+export default function App({ access = { role: null, canTest: true, name: '' } }) {
   const [date, setDate] = useState(today())
   const day = useDay(date)
   const [mealPick, setMeal] = useState(null)
   const [view, setView] = useLocal('hub.layout', 'split')
-  const [role, setRole] = useLocal('hub.role', 'manager')
+  const [testRole, setRole] = useLocal('hub.role', 'manager')
+  const role = access.canTest ? testRole : access.role || 'manager'
   const [page, setPage] = useState('host')          // host | directory | settings
   const [mtab, setMtab] = useState('reservations')  // phone tabs
   const [sheet, setSheet] = useState(null)
@@ -64,7 +65,7 @@ export default function App() {
     if (!mine) return
     const check = async () => {
       try {
-        const html = await (await fetch('/', { cache: 'no-store' })).text()
+        const html = await (await fetch('/reservations/', { cache: 'no-store' })).text()
         const m = html.match(/src="(\/assets\/[^"]+\.js)"/)
         if (m && m[1] !== mine) setStale(true)
       } catch { /* offline: try again later */ }
@@ -95,7 +96,7 @@ export default function App() {
   }
   const roleLabel = ROLES.find(r => r.key === role)?.label
   const serversOn = day.servers.filter(s => s.active !== false && day.onShift.includes(s.id))
-  const ctx = { ...day, serversOn, date, meal, settings, rooms, roomStates, role, serverOf, user: `Test: ${roleLabel}`, types: day.floor.types }
+  const ctx = { ...day, serversOn, date, meal, settings, rooms, roomStates, role, serverOf, user: access.canTest && role !== 'manager' ? `Test: ${roleLabel}` : access.name || roleLabel, types: day.floor.types }
   const mealRes = day.reservations.filter(r => r.meal === meal)
   const live = mealRes.filter(r => !['cancelled', 'no_show'].includes(r.status))
   const covers = live.reduce((a, r) => a + r.party_size, 0)
@@ -231,7 +232,7 @@ export default function App() {
   return (
     <div className={'app' + (date !== today() ? ' offday' : '')} style={{ '--listw': listW + 'px' }}>
       <header className="hdr">
-        <span className="brand">Clubhouse</span>
+        <a className="brand homelink" href="/">Clubhouse</a>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
         <select className="hbtn hide-sm" value={page === 'host' ? view : ''} aria-label="View" onChange={e => { setView(e.target.value); setPage('host') }}>
           {page !== 'host' && <option value="" disabled>View…</option>}
@@ -241,12 +242,12 @@ export default function App() {
         <div className="counts hide-md"><b>{live.length}</b><small>RESERVATIONS</small></div>
         <div className="counts hide-md"><b>{covers}</b><small>COVERS</small></div>
         <button className={'hbtn hide-sm' + (page === 'directory' ? ' on' : '')} onClick={() => setPage(page === 'directory' ? 'host' : 'directory')}>Directory</button>
-        <a className="hbtn hide-md" href={FLOORPLANS_URL} target="_blank" rel="noreferrer">Floor plans</a>
-        <label className="testas hide-sm"><span>Test as</span>
+        <a className="hbtn hide-md" href={FLOORPLANS_URL}>Floor plans</a>
+        {access.canTest && <label className="testas hide-sm"><span>Test as</span>
           <select className="hbtn" value={role} onChange={e => setRole(e.target.value)} aria-label="Test as">
             {ROLES.map(r => <option key={r.key} value={r.key} style={{ color: '#1C1008' }}>{r.label}</option>)}
           </select>
-        </label>
+        </label>}
         <button className="hbtn icon hide-sm" onClick={() => window.location.reload()} aria-label="Refresh" title="Refresh">↻</button>
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
         <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Notes">Notes{day.notes.length ? <i className="hdot green" /> : null}</button>
@@ -341,12 +342,14 @@ export default function App() {
           <div className="stack">
             <label><span className="lbl">View</span>
               <select className="in" value={view} onChange={e => { setView(e.target.value); setPage('host'); setMenu(false) }}>{VIEWS.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}</select></label>
-            <label><span className="lbl">Test as</span>
-              <select className="in" value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
-            <a className="btn big" href={FLOORPLANS_URL} target="_blank" rel="noreferrer">Floor plans</a>
+            {access.canTest && <label><span className="lbl">Test as</span>
+              <select className="in" value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>}
+            <a className="btn big" href="/">Home</a>
+            <a className="btn big" href={FLOORPLANS_URL}>Floor plans</a>
             {can(role, 'personal') && <button className="btn big" onClick={() => { open({ kind: 'tonight' }); setMenu(false) }}>{date === today() ? 'Tonight' : 'Staff'}</button>}
             {can(role, 'settings') && <button className="btn big" onClick={() => { setPage('settings'); setMenu(false) }}>Settings</button>}
             <button className="btn big" onClick={() => window.location.reload()}>Refresh</button>
+            {access.signedIn && <button className="btn big" onClick={access.signOut}>Sign out</button>}
           </div>
         </Sheet>
       )}

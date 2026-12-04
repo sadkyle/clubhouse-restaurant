@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAccess, visibleTools, canUse, signOut, TOOLS } from '../lib/access.js'
+import { shell } from '../lib/supabase.js'
+import { useLocal } from '../ui.jsx'
+import { SignIn, SetPassword } from './SignIn.jsx'
+import { SettingsPage } from './Settings.jsx'
+
+const go = (to, replace) => { window.history[replace ? 'replaceState' : 'pushState'](null, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }
+
+function usePath() {
+  const [p, setP] = useState(window.location.pathname)
+  useEffect(() => {
+    const on = () => setP(window.location.pathname)
+    window.addEventListener('popstate', on)
+    return () => window.removeEventListener('popstate', on)
+  }, [])
+  return p.replace(/\/+$/, '') || '/'
+}
+
+// Where to go after signing in: a same-site path from ?next=, or home.
+const nextPath = () => {
+  const n = new URLSearchParams(window.location.search).get('next') || '/'
+  return n.startsWith('/') && !n.startsWith('//') ? n : '/'
+}
+const leave = (to, replace) => { if (to.startsWith('/floorplans') || to.startsWith('/reservations')) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
+
+export default function Shell() {
+  const path = usePath()
+  const acc = useAccess()
+  if (path === '/set-password') return <SetPassword onDone={() => { acc.reload(); go('/') }} />
+  if (acc.loading) return <div className="shell" />
+  if (path === '/sign-in') {
+    if (acc.session) return <Redirect to={nextPath()} />
+    return <SignIn onDone={() => leave(nextPath())} />
+  }
+  if (path === '/settings') {
+    if (!acc.session) return <Redirect to="/sign-in?next=/settings" />
+    if (acc.me?.role !== 'owner') return <Redirect to="/" />
+    return <SettingsPage acc={acc} onHome={() => go('/')} />
+  }
+  if (path === '/function-sheets') {
+    if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/function-sheets'} />
+    return <ComingSoon name="Function Sheets" acc={acc} />
+  }
+  if (path !== '/') return <Redirect to="/" />
+  return <Home acc={acc} />
+}
+
+function Redirect({ to }) {
+  useEffect(() => { leave(to, true) }, [to])
+  return <div className="shell" />
+}
+
+function Bar({ acc, back }) {
+  return (
+    <header className="shellbar">
+      {back ? <button className="hbtn" onClick={() => go('/')}>‹ Home</button> : <span className="brand">Clubhouse</span>}
+      <span className="grow" />
+      {acc.me?.role === 'owner' && !back && <button className="hbtn icon" onClick={() => go('/settings')} aria-label="Settings" title="Settings"><Gear /></button>}
+      {acc.session
+        ? <button className="hbtn" onClick={async () => { await signOut(); go('/') }}>Sign out</button>
+        : <button className="hbtn" onClick={() => go('/sign-in')}>Sign in</button>}
+    </header>
+  )
+}
+
+function Home({ acc }) {
+  const tools = visibleTools(acc)
+  const [localOrder, setLocalOrder] = useLocal('shell.order', [])
+  const saved = acc.me ? acc.me.tile_order || [] : localOrder
+  const [order, setOrder] = useState(saved)
+  useEffect(() => { setOrder(saved) }, [acc.me?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rank = k => { const i = order.indexOf(k); return i < 0 ? 100 + TOOLS.findIndex(t => t.key === k) : i }
+  const list = [...tools].sort((a, b) => rank(a.key) - rank(b.key))
+  const save = keys => {
+    setOrder(keys)
+    if (acc.me) shell.rpc('save_tile_order', { keys }).then(() => { acc.me.tile_order = keys })
+    else setLocalOrder(keys)
+  }
+  return (
+    <div className="shell">
+      <Bar acc={acc} />
+      <main className="tilewrap">
+        {list.length
+          ? <Tiles list={list} onOrder={save} />
+          : <p className="emptytiles">{acc.session ? 'No tools on this account yet.' : ''}</p>}
+      </main>
+    </div>
+  )
+}
+
+// Tiles open their tool on tap and reorder by dragging.
+function Tiles({ list, onOrder }) {
+  const [drag, setDrag] = useState(null) // { key, dx, dy }
+  const st = useRef(null)
+  const refs = useRef({})
+  const down = (e, key) => {
+    if (e.button !== undefined && e.button !== 0) return
+    st.current = { key, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }
+  }
+  const move = e => {
+    const s = st.current
+    if (!s) return
+    const dx = e.clientX - s.x, dy = e.clientY - s.y
+    if (!s.moved && Math.hypot(dx, dy) < 8) return
+    if (!s.moved) { s.moved = true; e.currentTarget.setPointerCapture?.(s.id) }
+    setDrag({ key: s.key, dx, dy })
+  }
+  const up = e => {
+    const s = st.current
+    st.current = null
+    if (!s) return
+    if (!s.moved) { const t = list.find(x => x.key === s.key); if (t) leave(t.path); return }
+    // Drop on the tile whose center is nearest the pointer.
+    let best = null, bd = Infinity
+    for (const t of list) {
+      const r = refs.current[t.key]?.getBoundingClientRect()
+      if (!r) continue
+      const d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY)
+      if (d < bd) { bd = d; best = t.key }
+    }
+    setDrag(null)
+    if (best && best !== s.key) {
+      const keys = list.map(t => t.key).filter(k => k !== s.key)
+      keys.splice(list.findIndex(t => t.key === best), 0, s.key)
+      onOrder(keys)
+    }
+  }
+  return (
+    <div className="tiles">
+      {list.map(t => (
+        <button key={t.key} ref={el => { refs.current[t.key] = el }} className={'tile' + (drag?.key === t.key ? ' lifted' : '')}
+          style={drag?.key === t.key ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
+          onPointerDown={e => down(e, t.key)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDrag(null) }}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leave(t.path) } }}>
+          <span className="tileicon"><ToolIcon k={t.key} /></span>
+          <span className="tilename">{t.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function ComingSoon({ name, acc }) {
+  return (
+    <div className="shell">
+      <Bar acc={acc} back />
+      <main className="soon">
+        <span className="tileicon big"><ToolIcon k="function-sheets" /></span>
+        <h1>{name}</h1>
+        <p>Coming soon</p>
+      </main>
+    </div>
+  )
+}
+
+export function ToolIcon({ k }) {
+  const p = { width: 40, height: 40, viewBox: '0 0 40 40', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
+  if (k === 'floorplans') return (
+    <svg {...p}><rect x="5" y="7" width="30" height="26" rx="2" /><circle cx="14" cy="16" r="3.5" /><circle cx="26" cy="16" r="3.5" /><rect x="11" y="24" width="18" height="4" rx="1" /></svg>
+  )
+  if (k === 'reservations') return (
+    <svg {...p}><rect x="6" y="9" width="28" height="25" rx="2" /><path d="M6 16h28M13 6v6M27 6v6" /><path d="M15 25l3.5 3.5L26 21" /></svg>
+  )
+  return (
+    <svg {...p}><path d="M11 5h13l7 7v23H11z" /><path d="M24 5v7h7M15 19h12M15 24h12M15 29h8" /></svg>
+  )
+}
+
+const Gear = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z" />
+  </svg>
+)

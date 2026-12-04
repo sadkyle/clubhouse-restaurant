@@ -1,0 +1,24 @@
+{
+  "redirects": [
+    {
+      "source": "/floorplans",
+      "destination": "/floorplans/",
+      "permanent": false
+    },
+    {
+      "source": "/reservations",
+      "destination": "/reservations/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/reservations/:path*",
+      "destination": "/reservations/index.html"
+    },
+    {
+      "source": "/((?!assets/|floorplans/|reservations/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
