@@ -7,13 +7,18 @@ import { EventSheet } from '../shell/EventSheet.jsx'
 import { SheetEditor } from './SheetEditor.jsx'
 import { Library } from './Library.jsx'
 import { FsSettings } from './FsSettings.jsx'
+import { InvoiceList, InvoiceEditor } from './Invoices.jsx'
+import { Packet } from './Packet.jsx'
 import './fsheets.css'
 
 export function FunctionSheets({ acc, go, sub }) {
   const editor = canEdit(acc.me, acc.tools, 'function-sheets')
-  if (sub === 'packages' && editor) return <Library acc={acc} go={go} />
-  if (sub === 'settings' && editor) return <FsSettings go={go} />
-  if (sub && sub !== 'packages' && sub !== 'settings') return <SheetEditor key={sub} acc={acc} go={go} eventId={sub} />
+  const [a, b] = (sub || '').split('/')
+  if (a === 'packages' && editor) return <Library acc={acc} go={go} />
+  if (a === 'settings' && editor) return <FsSettings go={go} />
+  if (a === 'packet') return <Packet acc={acc} go={go} />
+  if (a === 'invoices' && editor) return b ? <InvoiceEditor key={b} go={go} id={b} /> : <InvoiceList go={go} />
+  if (/^[0-9a-f-]{36}$/.test(a)) return <SheetEditor key={a} acc={acc} go={go} eventId={a} />
   return <SheetList acc={acc} go={go} />
 }
 
@@ -96,6 +101,8 @@ function SheetList({ acc, go }) {
       {more && (
         <Sheet title="More" onClose={() => setMore(false)}>
           <div className="stack">
+            <button className="btn big" onClick={() => go('/function-sheets/packet')}>Packet</button>
+            <button className="btn big" onClick={() => go('/function-sheets/invoices')}>Invoices</button>
             <button className="btn big" onClick={() => go('/function-sheets/packages')}>Package library</button>
             <button className="btn big" onClick={() => go('/function-sheets/settings')}>Settings</button>
           </div>

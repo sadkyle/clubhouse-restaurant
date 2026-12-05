@@ -83,3 +83,25 @@ export async function saveSettings(data) {
 export async function removePlace(id) {
   await must(club.from('places').delete().eq('id', id))
 }
+
+// Invoices (managers only by RLS). The public view goes through invoice_public(token).
+export async function listInvoices() {
+  return must(fs.from('invoices').select('id,event_id,day,head,status,sent_at,created_at,token').order('day', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }))
+}
+export async function getInvoice(id) {
+  return (await must(fs.from('invoices').select('*').eq('id', id).limit(1)))[0] || null
+}
+export async function createInvoice(row) {
+  return (await must(fs.from('invoices').insert(row).select()))[0]
+}
+export async function saveInvoice(id, patch) {
+  await must(fs.from('invoices').update(patch).eq('id', id))
+}
+export async function deleteInvoice(id) {
+  await must(fs.from('invoices').delete().eq('id', id))
+}
+export async function publicInvoice(token) {
+  const { data, error } = await fs.rpc('invoice_public', { p_token: token })
+  if (error) throw new Error(error.message)
+  return data
+}

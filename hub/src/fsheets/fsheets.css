@@ -155,3 +155,36 @@ input.cell:focus, textarea.cell:focus { background: #FFF6E3; box-shadow: inset 0
 .addrow .in.amt { flex: 0 0 110px; }
 @media (max-width: 480px) { .three { grid-template-columns: 1fr; } }
 .stack > .swrow { display: flex; justify-content: space-between; padding: 4px 2px; font-weight: 500; }
+
+/* Stage 4: invoices and the packet */
+.invtitle { font: 700 26px/1 var(--pf); text-align: center; letter-spacing: .18em; margin: 0 0 16px; color: #000; }
+.pkbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; padding: 14px 16px 0; max-width: 8.5in; margin: 0 auto; box-sizing: border-box; }
+.pkbar label .in { width: 160px; }
+.pkbar .swrow { height: 40px; }
+.packet { display: flex; flex-direction: column; gap: 18px; }
+.paper.front { min-height: 0; }
+.fronttitle { font: 700 24px/1.2 var(--pf); text-align: center; margin: 0; color: #000; }
+.frontrange { text-align: center; margin: 4px 0 16px; }
+.ffront td { font-size: 14px; }
+.ffront td.b { font-weight: 700; }
+.ffront td.c { text-align: center; }
+.ffront tr.res td { font-style: italic; }
+.ffront tr.hid td:not(.noprint) { opacity: .35; text-decoration: line-through; }
+.ffront th.noprint, .ffront td.noprint { width: 34px; border-left-color: #000; }
+@media print {
+  .pkbar, .noprint { display: none !important; }
+  .ffront tr.hid { display: none; }
+  .packet { display: block; }
+  .packet .paper { break-after: page; page-break-after: always; }
+  .packet .paper:last-child { break-after: auto; page-break-after: auto; }
+}
+.pubinv .shellbar .brand { color: #F8EEDD; }
+@media (max-width: 700px) {
+  .pubinv .paperwrap { padding: 10px 6px 40px; }
+  .pubinv .paper { min-width: 0; padding: 14px 10px; font-size: 12px; }
+  .pubinv .paper th, .pubinv .paper td { padding: 3px 3px; font-size: 11px; }
+  .pubinv .invtitle { font-size: 20px; }
+  .pubinv .paper .cell, .pubinv .fmenu .desc, .pubinv .fmenu .fline.sub td.fitem .cell { font-size: 11px !important; }
+  .pubinv .fcharges th { font-size: 10px; word-break: break-word; }
+}
+.pubinv .shellbar .brand { display: inline !important; }

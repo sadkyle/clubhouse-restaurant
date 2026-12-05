@@ -6,6 +6,7 @@ import { SignIn, SetPassword } from './SignIn.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { CalendarPage } from './Calendar.jsx'
 import { FunctionSheets } from '../fsheets/FSheets.jsx'
+import { PublicInvoice } from '../fsheets/Invoices.jsx'
 
 const go = (to, replace) => { window.history[replace ? 'replaceState' : 'pushState'](null, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }
 
@@ -29,6 +30,8 @@ const leave = (to, replace) => { if (to.startsWith('/floorplans') || to.startsWi
 export default function Shell() {
   const path = usePath()
   const acc = useAccess()
+  const inv = path.match(/^\/invoice\/([0-9a-f]{24,64})$/)
+  if (inv) return <PublicInvoice token={inv[1]} />
   if (path === '/set-password') return <SetPassword onDone={() => { acc.reload(); go('/') }} />
   if (acc.loading) return <div className="shell" />
   if (path === '/sign-in') {
@@ -44,7 +47,7 @@ export default function Shell() {
     if (!canUse(acc.me, acc.tools, 'calendar')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/calendar'} />
     return <CalendarPage acc={acc} go={go} />
   }
-  const fsm = path.match(/^\/function-sheets(?:\/([0-9a-f-]{36}|packages|settings))?$/)
+  const fsm = path.match(/^\/function-sheets(?:\/((?:[0-9a-f-]{36}|packages|settings|packet|invoices)(?:\/[0-9a-f-]{36})?))?$/)
   if (fsm) {
     if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path + window.location.search)} />
     return <FunctionSheets acc={acc} go={go} sub={fsm[1]} />

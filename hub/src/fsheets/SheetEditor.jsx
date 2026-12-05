@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { getEvent, sheetsFor, saveSheet, saveEvent, diningRooms, daysOf } from '../lib/club.js'
+import { getEvent, sheetsFor, saveSheet, saveEvent, diningRooms, daysOf, createInvoice } from '../lib/club.js'
+import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
 import { Sheet, Switch } from '../ui.jsx'
@@ -89,42 +90,7 @@ export function SheetEditor({ acc, go, eventId }) {
       )}
       <datalist id="fsplaces">{places.map(p => <option key={p} value={p} />)}</datalist>
       <div className="paperwrap">
-        <article className={'paper' + (ro ? ' ro' : '')} style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
-          <table className="fhead">
-            <tbody>
-              <tr>
-                <td><span>Event:</span> <Cell ro={ro} bold value={ev.title} onChange={v => setEvField('title', v)} /></td>
-                <td><span>Date:</span> {ordinalDate(day)}</td>
-                <td><span>Timing:</span> <Cell ro={ro} value={data.timing} onChange={v => setData(x => ({ ...x, timing: v }))} multi /></td>
-              </tr>
-              <tr>
-                <td colSpan={2}><span>Location:</span> <Cell ro={ro} value={data.location} ph={roomNames} onChange={v => setData(x => ({ ...x, location: v }))} multi /></td>
-                <td><span>Guest Count:</span> <Cell ro={ro} bold value={data.guests} ph={ev.guest_count} onChange={v => setData(x => ({ ...x, guests: v }))} multi /></td>
-              </tr>
-              <tr>
-                <td colSpan={2}><span>Contact:</span> <Cell ro={ro} value={ev.contact} onChange={v => setEvField('contact', v)} /></td>
-                <td><span>Member Sponsor:</span> <Cell ro={ro} value={ev.sponsor} onChange={v => setEvField('sponsor', v)} multi /></td>
-              </tr>
-              <tr>
-                <td colSpan={2}><span>Phone:</span> <Cell ro={ro} value={ev.phone} onChange={v => setEvField('phone', v)} /></td>
-                <td><span>Email:</span> <Cell ro={ro} value={ev.email} onChange={v => setEvField('email', v)} /></td>
-              </tr>
-            </tbody>
-          </table>
-
-          <MenuTable ro={ro} st={st} head="FOOD MENU" timeCol blocks={data.blocks} onBlocks={blocks => setData(x => ({ ...x, blocks }))} />
-          <MenuTable ro={ro} st={st} head="BEVERAGE MENU" blocks={[{ id: 'bev', lines: data.bev }]} onBlocks={b => setData(x => ({ ...x, bev: b[0].lines }))} />
-
-          <table className="fbox">
-            <thead><tr><th>SETUP NOTES</th></tr></thead>
-            <tbody>
-              <tr><td><Cell ro={ro} multi center bold value={data.setup} onChange={v => setData(x => ({ ...x, setup: v }))} /></td></tr>
-              <tr><td className="mtr"><span>Menu to Read:</span> <Cell ro={ro} value={data.menuToRead} onChange={v => setData(x => ({ ...x, menuToRead: v }))} /></td></tr>
-            </tbody>
-          </table>
-
-          <Charges ro={ro} st={st} data={data} onCharges={cs => setData(x => ({ ...x, charges: cs }))} onOpen={c => setModal({ charge: c })} />
-        </article>
+        <Paper ro={ro} st={st} day={day} data={data} head={ev} onHead={setEvField} roomNames={roomNames} setData={setData} onOpenCharge={c => setModal({ charge: c })} />
       </div>
 
       {modal === 'event' && <EventSheet event={ev} rooms={rooms} date={ev.start_date} onClose={close}
@@ -135,7 +101,13 @@ export function SheetEditor({ acc, go, eventId }) {
           <div className="stack">
             <button className="btn big" onClick={() => setModal('event')}>Event details</button>
             <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>
-            <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print</button>
+            <button className="btn big" onClick={async () => { close(); download(await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title }), fileName(`${ev.title} ${day}`) + '.docx') }}>Word</button>
+            <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print or PDF</button>
+            <button className="btn big" onClick={async () => {
+              const { title, contact, phone, email, sponsor, guest_count } = ev
+              const i = await createInvoice({ event_id: ev.id, day, head: { title, contact, phone, email, sponsor, guest_count }, data: JSON.parse(JSON.stringify(data)) })
+              go(`/function-sheets/invoices/${i.id}`)
+            }}>Make invoice</button>
           </div>
         </Sheet>
       )}
@@ -148,7 +120,50 @@ export function SheetEditor({ acc, go, eventId }) {
   )
 }
 
-function Frame({ go, title, right, children }) {
+// The printed sheet. head holds the event fields (title, contact, phone, email, sponsor, guest_count); onHead edits them.
+export function Paper({ ro, st, day, data, head, onHead, roomNames = '', setData, onOpenCharge, invoice }) {
+  return (
+    <article className={'paper' + (ro ? ' ro' : '') + (invoice ? ' inv' : '')} style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
+      {invoice && <h1 className="invtitle">INVOICE</h1>}
+      <table className="fhead">
+        <tbody>
+          <tr>
+            <td><span>Event:</span> <Cell ro={ro} bold value={head.title} onChange={v => onHead('title', v)} /></td>
+            <td><span>Date:</span> {day ? ordinalDate(day) : ''}</td>
+            <td><span>Timing:</span> <Cell ro={ro} value={data.timing} onChange={v => setData(x => ({ ...x, timing: v }))} multi /></td>
+          </tr>
+          <tr>
+            <td colSpan={2}><span>Location:</span> <Cell ro={ro} value={data.location} ph={roomNames} onChange={v => setData(x => ({ ...x, location: v }))} multi /></td>
+            <td><span>Guest Count:</span> <Cell ro={ro} bold value={data.guests} ph={head.guest_count} onChange={v => setData(x => ({ ...x, guests: v }))} multi /></td>
+          </tr>
+          <tr>
+            <td colSpan={2}><span>Contact:</span> <Cell ro={ro} value={head.contact} onChange={v => onHead('contact', v)} /></td>
+            <td><span>Member Sponsor:</span> <Cell ro={ro} value={head.sponsor} onChange={v => onHead('sponsor', v)} multi /></td>
+          </tr>
+          <tr>
+            <td colSpan={2}><span>Phone:</span> <Cell ro={ro} value={head.phone} onChange={v => onHead('phone', v)} /></td>
+            <td><span>Email:</span> <Cell ro={ro} value={head.email} onChange={v => onHead('email', v)} /></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <MenuTable ro={ro} st={st} head="FOOD MENU" timeCol blocks={data.blocks} onBlocks={blocks => setData(x => ({ ...x, blocks }))} />
+      <MenuTable ro={ro} st={st} head="BEVERAGE MENU" blocks={[{ id: 'bev', lines: data.bev }]} onBlocks={b => setData(x => ({ ...x, bev: b[0].lines }))} />
+
+      <table className="fbox">
+        <thead><tr><th>SETUP NOTES</th></tr></thead>
+        <tbody>
+          <tr><td><Cell ro={ro} multi center bold value={data.setup} onChange={v => setData(x => ({ ...x, setup: v }))} /></td></tr>
+          <tr><td className="mtr"><span>Menu to Read:</span> <Cell ro={ro} value={data.menuToRead} onChange={v => setData(x => ({ ...x, menuToRead: v }))} /></td></tr>
+        </tbody>
+      </table>
+
+      <Charges ro={ro} st={st} data={data} onCharges={cs => setData(x => ({ ...x, charges: cs }))} onOpen={onOpenCharge} />
+    </article>
+  )
+}
+
+export function Frame({ go, title, right, children }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
@@ -286,7 +301,7 @@ function Charges({ data, st, ro, onCharges, onOpen }) {
   )
 }
 
-function ChargeSheet({ row, calc, st, onClose, onSave, onRemove }) {
+export function ChargeSheet({ row, calc, st, onClose, onSave, onRemove }) {
   const [f, setF] = useState(() => ({ ...row, taxPct: String(Math.round((Number(row.tax) || 0) * 10000) / 100) }))
   const set = (k, v) => setF(x => ({ ...x, [k]: v }))
   const presets = st.presets || []
