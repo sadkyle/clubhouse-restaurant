@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb, shell } from '../lib/supabase.js'
-import { TOOLS, PERMS, ROLE_LABEL } from '../lib/access.js'
+import { TOOLS, PERMS, ROLE_LABEL, INV_PERMS, INV_DEFAULT } from '../lib/access.js'
 import { Sheet, Switch, Field } from '../ui.jsx'
 
 async function admin(body) {
@@ -13,6 +13,9 @@ async function admin(body) {
   return data
 }
 
+// Inventory and Wine Menu run their own sign-in, so the hub's login switch doesn't apply to them.
+const EXTERNAL = ['inventory', 'winemenu']
+const profiles = () => sb.schema('public').from('profiles')
 const toolName = k => [...TOOLS, ...PERMS].find(t => t.key === k)?.name || k
 
 export function SettingsPage({ acc, onHome }) {
@@ -30,7 +33,7 @@ export function SettingsPage({ acc, onHome }) {
     const { error } = await shell.from('tools').update({ login_required: on }).eq('key', key)
     if (error) setErr(error.message); else acc.reload()
   }
-  const openList = acc.tools.filter(t => !t.login_required).map(t => t.name)
+  const openList = acc.tools.filter(t => !t.login_required && !EXTERNAL.includes(t.key)).map(t => t.name)
   const loginSummary = openList.length ? `Open: ${openList.join(', ')}` : 'Every tool needs a login'
   const others = (users || []).filter(u => u.role !== 'owner')
 
@@ -65,7 +68,7 @@ export function SettingsPage({ acc, onHome }) {
           <button className="btn primary" onClick={() => setSheet({ add: true })}>Add user</button>
         </Sec>
         <Sec k="logins" title="Logins" summary={loginSummary}>
-          {acc.tools.map(t => (
+          {acc.tools.filter(t => !EXTERNAL.includes(t.key)).map(t => (
             <div className="toggle" key={t.key}>
               <span><b>{t.name}</b></span>
               <span className="swrow"><small>{t.login_required ? 'Login required' : 'Open to anyone'}</small><Switch on={t.login_required} label={`${t.name} login required`} onChange={v => setLogin(t.key, v)} /></span>
@@ -95,6 +98,20 @@ function UserSheet({ user, onClose, onChanged }) {
   const [err, setErr] = useState('')
   const [done, setDone] = useState(null) // { emailed, link, existing }
   const [ask, setAsk] = useState(false)
+  const [inv, setInv] = useState(editing ? null : INV_DEFAULT) // inventory app permissions
+  const [invOpen, setInvOpen] = useState(false)
+  useEffect(() => {
+    if (!editing) return
+    profiles().select('perms').eq('id', user.id).maybeSingle().then(({ data }) => setInv(data?.perms || {}))
+  }, [editing, user?.id])
+  const hasInv = apps.includes('inventory')
+  // The inventory app keeps its own profile row; the hub keeps it in step (Inventory on: enabled with these permissions, off: disabled).
+  const syncInv = async (match, on) => {
+    if (role === 'owner') return
+    const patch = on ? { perms: inv || {}, disabled: false } : { disabled: true }
+    const { error } = await profiles().update(patch).match(match)
+    if (error) throw new Error(error.message)
+  }
   const choices = TOOLS.filter(t => !(role === 'public' && t.key === 'reservations'))
   const perms = PERMS.filter(p => role === 'manager' && apps.includes(p.tool))
   const toggle = k => setApps(a => {
@@ -109,9 +126,11 @@ function UserSheet({ user, onClose, onChanged }) {
       if (editing) {
         const { error } = await shell.from('users').update({ name: name.trim(), role, apps }).eq('id', user.id)
         if (error) throw new Error(error.message)
+        if (hasInv || (user.apps || []).includes('inventory')) await syncInv({ id: user.id }, hasInv)
         onChanged(); onClose()
       } else {
         const d = await admin({ action: 'invite', name, email, role, apps })
+        await syncInv({ email: email.trim().toLowerCase() }, hasInv).catch(() => {})
         setDone(d); onChanged()
       }
     } catch (e) { setErr(e.message) }
@@ -125,6 +144,7 @@ function UserSheet({ user, onClose, onChanged }) {
   const remove = async () => {
     setBusy(true)
     const { error } = await shell.from('users').delete().eq('id', user.id)
+    if (!error && (user.apps || []).includes('inventory')) await syncInv({ id: user.id }, false).catch(() => {})
     setBusy(false)
     if (error) return setErr(error.message)
     onChanged(); onClose()
@@ -178,6 +198,23 @@ function UserSheet({ user, onClose, onChanged }) {
             ))}
           </div>
         </div>
+        {hasInv && role !== 'owner' && (invOpen && inv ? (
+          <div className="invperms">
+            <span className="lbl">Inventory permissions</span>
+            {INV_PERMS.map(([group, list]) => (
+              <div key={group} className="invgroup">
+                <b>{group}</b>
+                <div className="appchecks">
+                  {list.map(([k, label]) => (
+                    <label key={k} className={'appcheck sm' + (inv[k] ? ' on' : '')}>
+                      <input type="checkbox" checked={!!inv[k]} onChange={e => setInv(x => ({ ...x, [k]: e.target.checked }))} />{label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} disabled={!inv} onClick={() => setInvOpen(true)}>Inventory permissions</button>)}
         {err && <div className="formerr">{err}</div>}
       </div>
     </Sheet>

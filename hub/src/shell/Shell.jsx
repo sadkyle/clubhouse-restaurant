@@ -25,7 +25,7 @@ const nextPath = () => {
   const n = new URLSearchParams(window.location.search).get('next') || '/'
   return n.startsWith('/') && !n.startsWith('//') ? n : '/'
 }
-const leave = (to, replace) => { if (to.startsWith('/floorplans') || to.startsWith('/reservations')) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
+const leave = (to, replace) => { if (/^https?:/.test(to) || to.startsWith('/floorplans') || to.startsWith('/reservations')) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
 
 export default function Shell() {
   const path = usePath()
@@ -158,6 +158,12 @@ export function ToolIcon({ k }) {
   )
   if (k === 'calendar') return (
     <svg {...p}><rect x="6" y="8" width="28" height="26" rx="2" /><path d="M6 15h28M13 5v6M27 5v6" /><path d="M12 21h4M18 21h4M24 21h4M12 27h4M18 27h4" /></svg>
+  )
+  if (k === 'inventory') return (
+    <svg {...p}><path d="M16 5h8v5l3 4v20a1 1 0 0 1-1 1H14a1 1 0 0 1-1-1V14l3-4z" /><path d="M16 10h8M13 20h14M13 28h14" /></svg>
+  )
+  if (k === 'winemenu') return (
+    <svg {...p}><path d="M13 5h14v8a7 7 0 0 1-14 0z" /><path d="M20 20v11M14 35h12M13 11h14" /></svg>
   )
   if (k === 'reservations') return (
     <svg {...p}><rect x="6" y="9" width="28" height="25" rx="2" /><path d="M6 16h28M13 6v6M27 6v6" /><path d="M15 25l3.5 3.5L26 21" /></svg>

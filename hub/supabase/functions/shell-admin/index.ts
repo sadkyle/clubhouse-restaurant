@@ -12,7 +12,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 const ORIGINS = ["https://clubhouse-hub-ten.vercel.app", "https://clubhouse-hub-applebrook-golf-club.vercel.app", "http://localhost:4173", "http://localhost:5173"];
 const DEFAULT_ORIGIN = ORIGINS[0];
-const TOOLS = ["calendar", "floorplans", "reservations", "function-sheets", "package-library"];
+const TOOLS = ["calendar", "floorplans", "reservations", "function-sheets", "package-library", "inventory", "winemenu"];
 const STAFF_EMAIL = "host-stand@example.com";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

@@ -15,6 +15,9 @@ a.brand.homelink { color: inherit; text-decoration: none; }
 .tile.t-floorplans { --tool: var(--tool-floorplans); }
 .tile.t-reservations { --tool: var(--tool-reservations); }
 .tile.t-function-sheets { --tool: var(--tool-function-sheets); }
+.tile.t-calendar { --tool: var(--tool-calendar); }
+.tile.t-inventory { --tool: var(--tool-inventory); }
+.tile.t-winemenu { --tool: var(--tool-winemenu); }
 .tile:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .tile.lifted { position: relative; z-index: 5; transition: none; box-shadow: 0 14px 34px rgba(60,30,10,.22); border-color: var(--brass); cursor: grabbing; }
 .tileicon { --tool: var(--rust); width: 64px; height: 64px; border-radius: 50%; background: color-mix(in srgb, var(--tool) 12%, var(--parch)); color: var(--tool); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tool) 22%, transparent); display: flex; align-items: center; justify-content: center; }
@@ -121,3 +124,7 @@ a.brand.homelink { color: inherit; text-decoration: none; }
   .calbar .today { display: none; }
 }
 .appcheck.sub { border-style: dashed; }
+.invperms { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.invgroup { display: flex; flex-direction: column; gap: 6px; }
+.invgroup b { font-size: 13px; }
+.appcheck.sm { padding: 6px 10px; font-size: 13px; }

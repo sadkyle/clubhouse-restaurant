@@ -7,7 +7,20 @@ export const TOOLS = [
   { key: 'floorplans', name: 'Floor Plans', path: '/floorplans/' },
   { key: 'reservations', name: 'Reservations', path: '/reservations/' },
   { key: 'function-sheets', name: 'Function Sheets', path: '/function-sheets' },
+  { key: 'inventory', name: 'Inventory', path: 'https://applebrook-inventory.vercel.app/' },
+  { key: 'winemenu', name: 'Wine Menu', path: 'https://applebrook-winemenu.vercel.app/' },
 ]
+
+// Inventory app permissions (public.profiles.perms), grouped the way the inventory app shows them.
+export const INV_PERMS = [
+  ['Bar updates', [['view_bar_updates', 'View'], ['reply_bar_updates', 'Reply'], ['message_admins', 'Message admins'], ['post_bar_updates', 'Post updates']]],
+  ['Cocktails', [['view_cocktails', 'View'], ['add_personal_cocktails', 'Add personal'], ['add_shared_cocktails', 'Add shared'], ['edit_cocktails', 'Add and edit house']]],
+  ['Reference', [['view_prep', 'Prep recipes'], ['view_procedures', 'Procedures'], ['view_resources', 'Bar resources']]],
+  ['Items', [['view_items', 'View'], ['edit_items', 'Edit']]],
+  ['Inventory', [['count_inventory', 'Count'], ['manage_inventory', 'Manage']]],
+  ['Orders', [['manage_orders', 'Manage orders and contacts']]],
+]
+export const INV_DEFAULT = { view_bar_updates: true, reply_bar_updates: true, message_admins: true, view_cocktails: true, add_personal_cocktails: true }
 
 export const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', public: 'Public view-only', staff: 'Host stand' }
 
