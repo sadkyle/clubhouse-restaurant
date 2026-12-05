@@ -50,6 +50,10 @@ export function canEdit(me, tools, key) {
   return me.role === 'owner' || (me.role === 'manager' && (me.apps || []).includes(key))
 }
 
+// Extra permissions that ride in apps without a tile. Each belongs to a tool.
+export const PERMS = [{ key: 'package-library', name: 'Package library', tool: 'function-sheets' }]
+export const hasPerm = (me, key) => !!me && (me.role === 'owner' || (me.role === 'manager' && (me.apps || []).includes(key)))
+
 // Can open the tool right now: login is off for it, or it's on their account.
 export const canUse = (me, tools, key) => toolOpen(tools, key) || hasApp(me, key)
 

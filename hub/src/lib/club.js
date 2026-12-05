@@ -59,3 +59,27 @@ export async function sheetDaysIn(eventIds) {
 export async function saveSheet(eventId, day, data) {
   return (await must(fs.from('sheets').upsert({ event_id: eventId, day, data }, { onConflict: 'event_id,day' }).select()))[0]
 }
+
+// Package library and Function Sheets settings (one row per org).
+const ORG = '00000000-0000-4000-8000-000000000001'
+export async function listPackages() {
+  return must(fs.from('packages').select('*').eq('active', true).order('sort').order('name'))
+}
+export async function savePackage(p) {
+  const { id, updated_at, org_id, location_id, ...body } = p
+  if (id) return (await must(fs.from('packages').update(body).eq('id', id).select()))[0]
+  return (await must(fs.from('packages').insert(body).select()))[0]
+}
+export async function removePackage(id) {
+  await must(fs.from('packages').update({ active: false }).eq('id', id))
+}
+export async function getSettings() {
+  const rows = await must(fs.from('settings').select('data').eq('org_id', ORG).limit(1))
+  return rows[0]?.data || null
+}
+export async function saveSettings(data) {
+  await must(fs.from('settings').upsert({ org_id: ORG, data }, { onConflict: 'org_id' }))
+}
+export async function removePlace(id) {
+  await must(club.from('places').delete().eq('id', id))
+}

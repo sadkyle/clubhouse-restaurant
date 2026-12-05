@@ -5,10 +5,15 @@ import { today, addDays, fmtDate } from '../lib/time.js'
 import { Sheet } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { SheetEditor } from './SheetEditor.jsx'
+import { Library } from './Library.jsx'
+import { FsSettings } from './FsSettings.jsx'
 import './fsheets.css'
 
-export function FunctionSheets({ acc, go, eventId }) {
-  if (eventId) return <SheetEditor key={eventId} acc={acc} go={go} eventId={eventId} />
+export function FunctionSheets({ acc, go, sub }) {
+  const editor = canEdit(acc.me, acc.tools, 'function-sheets')
+  if (sub === 'packages' && editor) return <Library acc={acc} go={go} />
+  if (sub === 'settings' && editor) return <FsSettings go={go} />
+  if (sub && sub !== 'packages' && sub !== 'settings') return <SheetEditor key={sub} acc={acc} go={go} eventId={sub} />
   return <SheetList acc={acc} go={go} />
 }
 
@@ -22,6 +27,8 @@ function SheetList({ acc, go }) {
   const [rooms, setRooms] = useState([])
   const [pick, setPick] = useState(false)
   const [create, setCreate] = useState(false)
+  const [start, setStart] = useState(null) // event picked for a new sheet
+  const [more, setMore] = useState(false)
   const [err, setErr] = useState('')
 
   useEffect(() => {
@@ -42,7 +49,7 @@ function SheetList({ acc, go }) {
   const count = id => sheetDays.filter(s => s.event_id === id).length
   const shown = (events || []).filter(e => editor || count(e.id))
   const roomName = k => rooms.find(r => r.key === k)?.name || k
-  const open = (e, day) => go(`/function-sheets/${e.id}${day ? `?day=${day}` : ''}`)
+  const open = (e, build) => go(`/function-sheets/${e.id}${build ? '?build=1' : ''}`)
 
   return (
     <div className="shell fsx">
@@ -54,6 +61,7 @@ function SheetList({ acc, go }) {
           {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         {editor && <button className="hbtn" onClick={() => setPick(true)}>+ New sheet</button>}
+        {editor && <button className="hbtn" onClick={() => setMore(true)}>More</button>}
       </header>
       <main className="fslist">
         {err && <div className="formerr">{err}</div>}
@@ -75,8 +83,24 @@ function SheetList({ acc, go }) {
           )
         })}
       </main>
-      {pick && <PickEvent onClose={() => setPick(false)} onNew={() => { setPick(false); setCreate(true) }} onPick={e => open(e)} />}
-      {create && <EventSheet rooms={rooms} date={today()} onClose={() => setCreate(false)} onSaved={e => open(e)} />}
+      {pick && <PickEvent onClose={() => setPick(false)} onNew={() => { setPick(false); setCreate(true) }} onPick={e => { setPick(false); setStart(e) }} />}
+      {create && <EventSheet rooms={rooms} date={today()} onClose={() => setCreate(false)} onSaved={e => { setCreate(false); setStart(e) }} />}
+      {start && (
+        <Sheet title={start.title} onClose={() => setStart(null)}>
+          <div className="bpick two-up">
+            <button className="bopt" onClick={() => open(start)}><b>Blank sheet</b></button>
+            <button className="bopt" onClick={() => open(start, true)}><b>Package Builder</b></button>
+          </div>
+        </Sheet>
+      )}
+      {more && (
+        <Sheet title="More" onClose={() => setMore(false)}>
+          <div className="stack">
+            <button className="btn big" onClick={() => go('/function-sheets/packages')}>Package library</button>
+            <button className="btn big" onClick={() => go('/function-sheets/settings')}>Settings</button>
+          </div>
+        </Sheet>
+      )}
     </div>
   )
 }

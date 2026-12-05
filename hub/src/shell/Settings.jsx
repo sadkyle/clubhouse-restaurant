@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb, shell } from '../lib/supabase.js'
-import { TOOLS, ROLE_LABEL } from '../lib/access.js'
+import { TOOLS, PERMS, ROLE_LABEL } from '../lib/access.js'
 import { Sheet, Switch, Field } from '../ui.jsx'
 
 async function admin(body) {
@@ -13,7 +13,7 @@ async function admin(body) {
   return data
 }
 
-const toolName = k => TOOLS.find(t => t.key === k)?.name || k
+const toolName = k => [...TOOLS, ...PERMS].find(t => t.key === k)?.name || k
 
 export function SettingsPage({ acc, onHome }) {
   const [open, setOpen] = useState('users')
@@ -96,8 +96,12 @@ function UserSheet({ user, onClose, onChanged }) {
   const [done, setDone] = useState(null) // { emailed, link, existing }
   const [ask, setAsk] = useState(false)
   const choices = TOOLS.filter(t => !(role === 'public' && t.key === 'reservations'))
-  const toggle = k => setApps(a => (a.includes(k) ? a.filter(x => x !== k) : [...a, k]))
-  const pickRole = r => { setRole(r); if (r === 'public') setApps(a => a.filter(x => x !== 'reservations')) }
+  const perms = PERMS.filter(p => role === 'manager' && apps.includes(p.tool))
+  const toggle = k => setApps(a => {
+    const next = a.includes(k) ? a.filter(x => x !== k) : [...a, k]
+    return next.filter(x => { const p = PERMS.find(q => q.key === x); return !p || next.includes(p.tool) })
+  })
+  const pickRole = r => { setRole(r); if (r === 'public') setApps(a => a.filter(x => x !== 'reservations' && !PERMS.some(p => p.key === x))) }
 
   const save = async () => {
     setBusy(true); setErr('')
@@ -164,6 +168,11 @@ function UserSheet({ user, onClose, onChanged }) {
           <div className="appchecks">
             {choices.map(t => (
               <label key={t.key} className={'appcheck' + (apps.includes(t.key) ? ' on' : '')}>
+                <input type="checkbox" checked={apps.includes(t.key)} onChange={() => toggle(t.key)} />{t.name}
+              </label>
+            ))}
+            {perms.map(t => (
+              <label key={t.key} className={'appcheck sub' + (apps.includes(t.key) ? ' on' : '')}>
                 <input type="checkbox" checked={apps.includes(t.key)} onChange={() => toggle(t.key)} />{t.name}
               </label>
             ))}

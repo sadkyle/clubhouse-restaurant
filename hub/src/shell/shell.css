@@ -120,3 +120,4 @@ a.brand.homelink { color: inherit; text-decoration: none; }
   .calbar .calnav { gap: 4px; }
   .calbar .today { display: none; }
 }
+.appcheck.sub { border-style: dashed; }
