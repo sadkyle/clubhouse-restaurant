@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listPackages, savePackage, removePackage } from '../lib/club.js'
 import { hasPerm } from '../lib/access.js'
-import { Sheet, Field } from '../ui.jsx'
+import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { num } from './model.js'
 
 const PICKS = [['all', 'All included'], ['opt', 'Optional'], ['1', 'Pick 1'], ['2', 'Pick 2'], ['3', 'Pick 3'], ['4', 'Pick 4'], ['5', 'Pick 5'], ['6', 'Pick 6']]
@@ -21,6 +21,7 @@ export function Library({ acc, go }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
         <span className="barttl hide-sm">Package library</span>
         <span className="grow" />

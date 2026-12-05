@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sb } from '../lib/supabase.js'
 import { listInvoices, getInvoice, createInvoice, saveInvoice, deleteInvoice, publicInvoice } from '../lib/club.js'
 import { fmtDate, today } from '../lib/time.js'
-import { Sheet, Field } from '../ui.jsx'
+import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { Paper, Frame, ChargeSheet } from './SheetEditor.jsx'
 import { normalize, blankSheet, charges, DEFAULT_SETTINGS } from './model.js'
 import { useFsSettings } from './settings.js'
@@ -20,6 +20,7 @@ export function InvoiceList({ go }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
         <span className="barttl hide-sm">Invoices</span>
         <span className="grow" />
@@ -91,6 +92,7 @@ export function InvoiceEditor({ go, id }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={back}>‹ Invoices</button>
         <span className="barttl ellip">{inv.head.title || 'Invoice'}</span>
         <span className="grow" />

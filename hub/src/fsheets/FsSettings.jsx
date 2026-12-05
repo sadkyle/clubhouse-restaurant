@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveSettings, listPlaces, addPlace, removePlace } from '../lib/club.js'
-import { Field } from '../ui.jsx'
+import { Field, ExitApp } from '../ui.jsx'
 import { FONTS, num, money } from './model.js'
 import { useFsSettings, setFsSettings } from './settings.js'
 
@@ -44,6 +44,7 @@ export function FsSettings({ go }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
         <span className="barttl hide-sm">Settings</span>
         <span className="grow" />

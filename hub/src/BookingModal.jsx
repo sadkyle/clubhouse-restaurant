@@ -1,6 +1,6 @@
 // One modal frame for new reservations, walk-ins and the wait list:
 // centered title, search tabs, a section bar whose labels become the confirmed choices, Cancel / Next.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet, Field, PinSheet, Stepper, useDragBox } from './ui.jsx'
 import { FloorMap } from './Floor.jsx'
 import { useDayData, bookingIssues, saveBooking, sendEventRequest, Issues, Chosen, GuestSearch, FamilyChips, dinerOf } from './Booking.jsx'
@@ -113,6 +113,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   const fits = r => r.tables.some(t => t.seats >= party && statusAt(r.key, t.id).status === 'open')
 
   const kind = isRes ? 'reservation' : mode
+  const timeStates = useMemo(() => day.statesAt ? day.statesAt(isRes ? time : t0) : day.roomStates, [day, time, isRes, t0])
   const issues = bookingIssues({ kind, date, time: isRes ? time : t0, party, room: mainRoom, tables, people }, day, ctx).filter(i => mode !== 'waitlist' || i.key !== 'tbl')
   // Service hours: outside them, offer the nearest first or last seating. It never blocks.
   const spans = ['lunch', 'dinner'].map(ml => slots(date, ml, settings)).filter(l => l.length).map(l => [l[0], l[l.length - 1]])
@@ -181,7 +182,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
   function tryConfirm(arrivedCount) {
     const m = missing()
     if (m) { go(m[0]); setErr(m[1]); return }
-    if (approvalIssues.length && !can(role, 'override')) return setPin({ reason: approvalIssues.map(i => i.text).join(' '), ok: () => save('Manager PIN', arrivedCount) })
+    if (approvalIssues.length && !can(role, 'override')) return setPin({ reason: approvalIssues.map(i => i.text).join(' '), ok: who => save(who, arrivedCount) })
     save(approvalIssues.length ? user : null, arrivedCount)
   }
   async function toTeresa() {
@@ -204,10 +205,11 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     if (tb && tb.seats < party) return setAsk({ title: "This table won't fit that many guests", text: `Table ${tb.label} seats ${tb.seats}. The party is ${party}.`, okLabel: 'Book anyway', ok: () => setPicks([pick]) })
     setPicks([pick])
   }
+  // An event in the room at the booking time still lets the room be picked; saving it takes a manager PIN.
   const pickRoom = r => {
-    const st = day.roomStates[r.key]
-    if (st && !st.open) { setRoomNote(st.event ? 'Room closed due to event' : 'Room closed'); return false }
-    setRoomNote(''); setRoom(r.key); if (!multi) setPicks([]); return true
+    const st = timeStates[r.key]
+    if (st && !st.open && !st.event) { setRoomNote('Room closed'); return false }
+    setRoomNote(st?.event ? `${st.event.name} is in this room then` : ''); setRoom(r.key); if (!multi) setPicks([]); return true
   }
 
   if (choosing) {
@@ -227,7 +229,8 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
                 <div className="dirooms">
                   {rooms.filter(r => r.tables.length).map(r => {
                     const st = day.roomStates[r.key]
-                    return <div key={r.key} className={'diroom' + (st && !st.open ? ' off' : '')}><span className="dot" />{r.name}<small>{!day.ready ? '' : st && !st.open ? (st.event ? 'Event' : 'Closed') : 'Open'}</small></div>
+                    const w = st?.event?.win
+                    return <div key={r.key} className={'diroom' + (st && !st.open && !w ? ' off' : '')}><span className="dot" />{r.name}<small>{!day.ready ? '' : w ? `Event ${fmtTime(fromMin(w[0]))} to ${fmtTime(fromMin(w[1]))}` : st && !st.open ? (st.event ? 'Event' : 'Closed') : 'Open'}</small></div>
                   })}
                 </div>
                 {day.ready && <div className="dicount"><b>{live.length}</b> reservation{live.length === 1 ? '' : 's'} · <b>{live.reduce((n, r) => n + r.party_size, 0)}</b> covers</div>}
@@ -325,7 +328,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
           {(cur === 'Table' || cur === 'Room') && (
             <div className={mapOn ? 'mapstack' : 'stack'}>
               <div className="roombar">
-                <RoomSelect rooms={rooms.filter(r => r.tables.length)} value={room} states={day.roomStates} fits={cur === 'Table' ? fits : null}
+                <RoomSelect rooms={rooms.filter(r => r.tables.length)} value={room} states={timeStates} fits={cur === 'Table' ? fits : null}
                   none={cur === 'Room' ? 'No preference' : null} onPick={pickRoom} onNone={() => { setRoom(''); setRoomNote('') }} />
                 {cur === 'Table' && <label className="multichk"><input type="checkbox" checked={multi} onChange={e => { setMulti(e.target.checked); if (!e.target.checked && picks.length > 1) setPicks(picks.slice(0, 1)) }} />Select multiple tables</label>}
                 {mapOn && <button className="btn sm expand" onClick={() => setFull(true)} aria-label="Full screen floor plan">⤢</button>}
@@ -435,7 +438,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
           <div className="row" style={{ justifyContent: 'center' }}><span className="lbl" style={{ margin: 0 }}>Arrived</span><Stepper value={partialAsk} min={1} max={party - 1} onChange={setPartialAsk} /></div>
         </Sheet>
       )}
-      {pin && <PinSheet settings={settings} reason={pin.reason} onClose={() => setPin(null)} onOk={() => { const f = pin.ok; setPin(null); f() }} />}
+      {pin && <PinSheet settings={settings} reason={pin.reason} onClose={() => setPin(null)} onOk={who => { const f = pin.ok; setPin(null); f(who) }} />}
     </div>
   )
 }

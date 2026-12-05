@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { listEvents, floorEvents, diningRooms, sheetDaysIn } from '../lib/club.js'
+import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime } from '../lib/club.js'
 import { canUse, canEdit } from '../lib/access.js'
-import { today, parseYmd, ymd, addDays, fmtDate } from '../lib/time.js'
+import { today, parseYmd, ymd, addDays, fmtDate, fmtTime } from '../lib/time.js'
 import { EventSheet } from './EventSheet.jsx'
+import { ExitApp, Sheet, Field } from '../ui.jsx'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -16,6 +17,8 @@ export function CalendarPage({ acc, go }) {
   const [rooms, setRooms] = useState([])
   const [sheetDays, setSheetDays] = useState([])
   const [edit, setEdit] = useState(null)   // { event } | { date }
+  const [times, setTimes] = useState([])   // floor plan event times
+  const [timeFor, setTimeFor] = useState(null) // floor plan event being timed
   const [err, setErr] = useState('')
   const editor = canEdit(acc.me, acc.tools, 'calendar') || canEdit(acc.me, acc.tools, 'function-sheets')
   const can = k => canUse(acc.me, acc.tools, k)
@@ -27,6 +30,7 @@ export function CalendarPage({ acc, go }) {
     try {
       const [ev, fl] = await Promise.all([listEvents(cells[0], cells[41]), floorEvents()])
       setEvents(ev); setFloors(fl)
+      floorTimes().then(setTimes).catch(() => setTimes([]))
       setSheetDays(await sheetDaysIn(ev.map(e => e.id)).catch(() => []))
       setErr('')
     } catch (e) { setErr(e.message) }
@@ -43,11 +47,14 @@ export function CalendarPage({ acc, go }) {
   const [y, m] = month.split('-').map(Number)
   const sel = on(day)
   const hasSheet = (id, d) => sheetDays.some(s => s.event_id === id && s.day === d)
+  const hhmm = t => (t ? fmtTime(String(t).slice(0, 5)) : '')
+  const span = (a, b) => (a && b ? `${hhmm(a)} to ${hhmm(b)}` : 'All day')
+  const fpTime = id => times.find(t => t.layout_id === id)
 
   return (
     <div className="shell">
       <header className="shellbar calbar">
-        <button className="hbtn" onClick={() => go('/')}>‹ Home</button>
+        <ExitApp />
         <span className="barttl hide-sm">Club Calendar</span>
         <span className="grow" />
         <div className="calnav">
@@ -91,6 +98,7 @@ export function CalendarPage({ acc, go }) {
               </div>
               <div className="cemeta">
                 {e.start_date !== e.end_date && <span>{fmtDate(e.start_date)} to {fmtDate(e.end_date)}</span>}
+                <span>{span(e.start_time, e.end_time)}</span>
                 {!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}
                 {e.guest_count && <span>{e.guest_count} guests</span>}
               </div>
@@ -104,8 +112,12 @@ export function CalendarPage({ acc, go }) {
           {sel.fp.map(e => (
             <div key={e.id} className="cevent fpev">
               <div className="cehead"><b>{e.name}</b><span className="chip brass">Floor plan</span></div>
-              <div className="cemeta">{!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}</div>
+              <div className="cemeta">
+                <span>{span(fpTime(e.id)?.start_time, fpTime(e.id)?.end_time)}</span>
+                {!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}
+              </div>
               <div className="celinks">
+                {editor && <button className="btn sm" onClick={() => setTimeFor(e)}>Times</button>}
                 {can('floorplans') && <a className="btn sm" href="/floorplans/">Open in Floor Plans</a>}
                 {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
               </div>
@@ -116,6 +128,32 @@ export function CalendarPage({ acc, go }) {
       </main>
       {edit && <EventSheet event={edit.event} date={edit.date || day} rooms={rooms} onClose={() => setEdit(null)}
         onSaved={() => { setEdit(null); load() }} onDeleted={() => { setEdit(null); load() }} />}
+      {timeFor && <FloorTimes ev={timeFor} cur={fpTime(timeFor.id)} onClose={() => setTimeFor(null)} onSaved={() => { setTimeFor(null); floorTimes().then(setTimes).catch(() => {}) }} />}
     </div>
+  )
+}
+
+// Times for a floor plan event from T's Tables. Reservations closes its rooms only between them.
+function FloorTimes({ ev, cur, onClose, onSaved }) {
+  const [a, setA] = useState((cur?.start_time || '').slice(0, 5))
+  const [b, setB] = useState((cur?.end_time || '').slice(0, 5))
+  const [err, setErr] = useState('')
+  const save = async () => {
+    if (!!a !== !!b) return setErr('Add both times, or neither for all day.')
+    if (a && b <= a) return setErr('The end time comes after the start.')
+    try { await saveFloorTime(ev.id, a, b); onSaved() } catch (e) { setErr(e.message) }
+  }
+  return (
+    <Sheet title={ev.name} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
+      <div className="stack">
+        <div className="two">
+          <Field label="Start time"><input className="in" type="time" value={a} onChange={e => setA(e.target.value)} autoFocus /></Field>
+          <Field label="End time"><input className="in" type="time" value={b} onChange={e => setB(e.target.value)} /></Field>
+        </div>
+        {(a || b) && <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={() => { setA(''); setB('') }}>All day</button>}
+        {err && <div className="formerr">{err}</div>}
+      </div>
+    </Sheet>
   )
 }

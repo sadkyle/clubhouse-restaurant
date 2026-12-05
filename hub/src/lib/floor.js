@@ -29,19 +29,31 @@ export function tablesOf(items, types) {
 }
 
 // Event layouts that touch a date. One row per event; rooms listed in data.event.rooms.
+// win = [startMin, endMin] when the event has times (rooms close only then), or null for all day.
+const hm = t => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0) }
+const winOf = (s, e) => { const a = hm(s), b = hm(e); return a == null || b == null || b <= a ? null : [a, b] }
 export async function loadEvents(date) {
-  const [rows, hub] = await Promise.all([
+  const club = sb.schema('club')
+  const [rows, hub, times] = await Promise.all([
     must(fp.from('layouts').select('id,name,data').eq('kind', 'layout')),
     // Club Calendar events with rooms close those rooms too.
-    must(sb.schema('club').from('events').select('id,title,rooms').lte('start_date', date).gte('end_date', date)).catch(() => []),
+    must(club.from('events').select('id,title,rooms,start_time,end_time').lte('start_date', date).gte('end_date', date)).catch(() => []),
+    must(club.from('floor_times').select('layout_id,start_time,end_time')).catch(() => []),
   ])
-  const fromHub = hub.filter(e => e.rooms?.length).map(e => ({ id: 'club-' + e.id, name: e.title, rooms: e.rooms, data: null, club: true }))
-  return [...rows.filter(r => {
+  const fromHub = hub.filter(e => e.rooms?.length).map(e => ({ id: 'club-' + e.id, name: e.title, rooms: e.rooms, data: null, club: true, win: winOf(e.start_time, e.end_time) }))
+  const fromFloor = rows.filter(r => {
     const e = r.data?.event || {}
     if (!e.date) return false
     const end = e.multi && e.endDate ? e.endDate : e.date
     return date >= e.date && date <= end
-  }).map(r => ({ id: r.id, name: r.data.event.name || leaf(r.name), rooms: r.data.event.rooms || [], data: r.data })), ...fromHub]
+  }).map(r => {
+    const t = times.find(x => x.layout_id === r.id)
+    const rooms = r.data.event.rooms || []
+    // No times of its own: borrow them from a Club Calendar event that shares a room that day.
+    const twin = !t && fromHub.find(h => h.win && h.rooms.some(k => rooms.includes(k)))
+    return { id: r.id, name: r.data.event.name || leaf(r.name), rooms, data: r.data, win: t ? winOf(t.start_time, t.end_time) : twin ? twin.win : null }
+  })
+  return [...fromFloor, ...fromHub]
 }
 const leaf = s => String(s || '').split('/').pop()
 
@@ -54,9 +66,11 @@ export async function loadEventRanges() {
   })
 }
 
-// Room availability for a day: events close rooms; manager day overrides win over defaults.
-export function roomState(room, { events, roomDays, settings }) {
-  const ev = events.find(e => e.rooms.includes(room.key))
+// Room availability: events close rooms (all day, or only where their times overlap win); manager day overrides win over defaults.
+// win: [startMin, endMin] for the meal or booking being checked; null checks the whole day.
+export const eventApplies = (e, win) => !e.win || !win || (e.win[0] < win[1] && win[0] < e.win[1])
+export function roomState(room, { events, roomDays, settings, win = null }) {
+  const ev = events.find(e => e.rooms.includes(room.key) && eventApplies(e, win))
   if (ev) return { open: false, reason: ev.name, event: ev }
   const o = roomDays.find(r => r.room === room.key)
   if (o) return { open: o.open, reason: o.open ? '' : 'Closed today', override: true }
@@ -64,3 +78,11 @@ export function roomState(room, { events, roomDays, settings }) {
   if (!room.tables.length) return { open: false, reason: 'No standard layout' }
   return { open: !closed, reason: closed ? 'Closed by default' : '' }
 }
+export const statesFor = (rooms, day, settings, win) => Object.fromEntries(rooms.map(r => [r.key, roomState(r, { events: day.events || [], roomDays: day.roomDays || [], settings, win })]))
+// Meal windows: lunch runs until dinner starts, dinner runs to the end of the day.
+export function mealWin(meal, settings) {
+  const d = hm(settings.dinnerStart || '17:30')
+  return meal === 'dinner' ? [d, 24 * 60] : [0, d]
+}
+// A booking at a time: the event has to be running when the party is due.
+export const bookingWin = t => { const m = hm(t); return m == null ? null : [m, m + 1] }

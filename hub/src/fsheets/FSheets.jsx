@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { listEvents, sheetDaysIn, diningRooms } from '../lib/club.js'
 import { canEdit } from '../lib/access.js'
 import { today, addDays, fmtDate } from '../lib/time.js'
-import { Sheet } from '../ui.jsx'
+import { Sheet, ExitApp } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { SheetEditor } from './SheetEditor.jsx'
 import { Library } from './Library.jsx'
@@ -59,7 +59,7 @@ function SheetList({ acc, go }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
-        <button className="hbtn" onClick={() => go('/')}>‹ Home</button>
+        <ExitApp />
         <span className="barttl hide-sm">Function Sheets</span>
         <span className="grow" />
         <select className="hsel" value={range} onChange={e => setRange(e.target.value)} aria-label="Show">

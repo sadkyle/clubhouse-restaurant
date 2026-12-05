@@ -6,8 +6,9 @@ import { saveEvent, deleteEvent } from '../lib/club.js'
 export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) {
   const editing = !!event?.id
   const [f, setF] = useState(() => ({
-    title: '', start_date: date, end_date: date, rooms: [], host: '', contact: '', phone: '', email: '', sponsor: '', guest_count: '', notes: '',
+    title: '', start_date: date, end_date: date, start_time: '', end_time: '', rooms: [], host: '', contact: '', phone: '', email: '', sponsor: '', guest_count: '', notes: '',
     ...(event || {}),
+    start_time: (event?.start_time || '').slice(0, 5), end_time: (event?.end_time || '').slice(0, 5),
   }))
   const [more, setMore] = useState(editing && !!(event.contact || event.phone || event.email || event.sponsor || event.host))
   const [busy, setBusy] = useState(false)
@@ -20,6 +21,8 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
   })
   const save = async () => {
     if (!f.title.trim()) return setErr('Add an event name.')
+    if (!!f.start_time !== !!f.end_time) return setErr('Add both times, or neither for all day.')
+    if (f.start_time && f.end_time <= f.start_time) return setErr('The end time comes after the start.')
     setBusy(true); setErr('')
     try { onSaved(await saveEvent({ ...f, title: f.title.trim() })) } catch (e) { setErr(e.message); setBusy(false) }
   }
@@ -45,6 +48,10 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
         <div className="two">
           <Field label="Starts"><input className="in" type="date" value={f.start_date} onChange={e => e.target.value && set('start_date', e.target.value)} /></Field>
           <Field label="Ends"><input className="in" type="date" value={f.end_date} min={f.start_date} onChange={e => e.target.value && set('end_date', e.target.value)} /></Field>
+        </div>
+        <div className="two">
+          <Field label="Start time"><input className="in" type="time" value={f.start_time} onChange={e => set('start_time', e.target.value)} /></Field>
+          <Field label="End time"><input className="in" type="time" value={f.end_time} onChange={e => set('end_time', e.target.value)} /></Field>
         </div>
         <Field label="Rooms"><MultiPick label="Rooms" value={f.rooms} options={rooms.map(r => ({ value: r.key, label: r.name }))} onChange={v => set('rooms', v)} none="No rooms" /></Field>
         <Field label="Guest count"><input className="in" value={f.guest_count} onChange={e => set('guest_count', e.target.value)} /></Field>

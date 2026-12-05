@@ -3,7 +3,7 @@ import { res, must } from '../lib/supabase.js'
 import { listEvents, sheetsFor, diningRooms, daysOf } from '../lib/club.js'
 import { canUse } from '../lib/access.js'
 import { today, addDays, parseYmd, fmtDate, fmtTime } from '../lib/time.js'
-import { Switch, Stepper } from '../ui.jsx'
+import { Switch, Stepper, ExitApp } from '../ui.jsx'
 import { Paper } from './SheetEditor.jsx'
 import { normalize, FONTS } from './model.js'
 import { useFsSettings } from './settings.js'
@@ -84,6 +84,7 @@ export function Packet({ acc, go }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
         <span className="barttl hide-sm">Packet</span>
         <span className="grow" />

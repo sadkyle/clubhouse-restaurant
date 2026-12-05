@@ -22,6 +22,8 @@ export async function getEvent(id) {
 }
 export async function saveEvent(ev) {
   const { id, created_at, updated_at, created_by, org_id, location_id, ...body } = ev
+  body.start_time = body.start_time || null
+  body.end_time = body.end_time || null
   if (id) return (await must(club.from('events').update(body).eq('id', id).select()))[0]
   return (await must(club.from('events').insert(body).select()))[0]
 }
@@ -104,4 +106,13 @@ export async function publicInvoice(token) {
   const { data, error } = await fs.rpc('invoice_public', { p_token: token })
   if (error) throw new Error(error.message)
   return data
+}
+
+// Start and end times for T's floor plan events (kept on the hub side).
+export async function floorTimes() {
+  return must(club.from('floor_times').select('layout_id,start_time,end_time'))
+}
+export async function saveFloorTime(layoutId, start, end) {
+  if (!start && !end) { await must(club.from('floor_times').delete().eq('layout_id', layoutId)); return }
+  await must(club.from('floor_times').upsert({ layout_id: layoutId, start_time: start || null, end_time: end || null }, { onConflict: 'layout_id' }))
 }

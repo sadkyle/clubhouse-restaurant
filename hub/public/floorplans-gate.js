@@ -22,3 +22,44 @@
     .catch(show);
   setTimeout(show, 8000);
 })();
+
+// Exit this app: a top-left button on every Floor Plans screen in the hub copy, confirming before it goes back to the hub.
+(function () {
+  function dialog() {
+    var d = document.getElementById('hubExitDlg');
+    if (d) return d;
+    d = document.createElement('dialog');
+    d.id = 'hubExitDlg';
+    d.style.width = 'min(360px, calc(100vw - 32px))';
+    d.innerHTML = '<h2 style="margin:0 0 16px;cursor:move">Exit this app?</h2>' +
+      '<div class="actions" style="display:flex;justify-content:flex-end;gap:8px">' +
+      '<button class="btn" type="button" data-x="no">Cancel</button><button class="btn primary" type="button" data-x="yes">Exit</button></div>';
+    d.addEventListener('click', function (e) {
+      var x = e.target.getAttribute && e.target.getAttribute('data-x');
+      if (x === 'no' || e.target === d) d.close();
+      if (x === 'yes') location.assign('/');
+    });
+    // Drag by the title, like every hub modal.
+    var h = d.querySelector('h2'), ox = 0, oy = 0, sx = 0, sy = 0;
+    h.addEventListener('pointerdown', function (e) {
+      sx = e.clientX - ox; sy = e.clientY - oy; h.setPointerCapture(e.pointerId);
+      function mv(ev) { ox = ev.clientX - sx; oy = ev.clientY - sy; d.style.transform = 'translate(' + ox + 'px,' + oy + 'px)'; }
+      function up() { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); }
+      h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
+    });
+    document.body.appendChild(d);
+    return d;
+  }
+  function button() {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn hubexit'; b.textContent = 'Exit';
+    b.addEventListener('click', function () { var d = dialog(); d.style.transform = ''; d.showModal(); });
+    return b;
+  }
+  function add() {
+    if (!document.getElementById('hubExitCss')) { var st = document.createElement('style'); st.id = 'hubExitCss'; st.textContent = '@media print { .hubexit { display: none !important; } }'; document.head.appendChild(st); }
+    var spots = document.querySelectorAll('header.phead > .l, header.top > .topl');
+    for (var i = 0; i < spots.length; i++) if (!spots[i].querySelector('.hubexit')) spots[i].insertBefore(button(), spots[i].firstChild);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+})();

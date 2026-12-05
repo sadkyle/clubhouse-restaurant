@@ -3,7 +3,7 @@ import { getEvent, sheetsFor, saveSheet, saveEvent, diningRooms, daysOf, createI
 import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
-import { Sheet, Switch } from '../ui.jsx'
+import { Sheet, Switch, ExitApp } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, newBlock, lineRange, money, charges, showRange, uid, num, FONTS, KINDS } from './model.js'
 import { useFsSettings, usePlaces } from './settings.js'
@@ -167,6 +167,7 @@ export function Frame({ go, title, right, children }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
+        <ExitApp />
         <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
         <span className="barttl ellip">{title}</span>
         <span className="grow" />

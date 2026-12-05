@@ -7,7 +7,7 @@ import { PersonPicker, STATUS_NOTE } from './People.jsx'
 import { FloorMap } from './Floor.jsx'
 import { sb, res, must } from './lib/supabase.js'
 import { loadSnapshot } from './lib/store.js'
-import { roomState } from './lib/floor.js'
+import { statesFor, bookingWin } from './lib/floor.js'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
 import { DietChips, DietPicker, partyDiet } from './Diet.jsx'
 import { capCheck, fullName, firstName, dietRow, OCCASIONS, occasionLabel } from './lib/rules.js'
@@ -33,10 +33,12 @@ export function useDayData(date, ctx) {
     return () => { live = false }
   }, [date, ctx.date])
   return useMemo(() => {
-    if (date === ctx.date) return { reservations: ctx.reservations, tableState: ctx.tableState, roomStates: ctx.roomStates, ready: true }
-    if (!snap) return { reservations: [], tableState: [], roomStates: {}, ready: false }
-    const roomStates = Object.fromEntries(ctx.rooms.map(r => [r.key, roomState(r, { events: snap.events, roomDays: snap.roomDays, settings: ctx.settings })]))
-    return { ...snap, roomStates, ready: true }
+    // roomStates is the whole day; statesAt(time) is what a booking at that time sees.
+    const src = date === ctx.date ? ctx : snap
+    if (!src) return { reservations: [], tableState: [], roomStates: {}, statesAt: () => ({}), events: [], ready: false }
+    const statesAt = t => statesFor(ctx.rooms, src, ctx.settings, t ? bookingWin(t) : null)
+    if (date === ctx.date) return { reservations: ctx.reservations, tableState: ctx.tableState, roomStates: statesAt(null), statesAt, events: ctx.events || [], ready: true }
+    return { ...snap, roomStates: statesAt(null), statesAt, ready: true }
   }, [date, ctx, snap])
 }
 
@@ -46,7 +48,7 @@ export function bookingIssues(b, day, ctx) {
   const out = []
   const closed = closedReason(b.date, settings)
   if (closed && b.kind === 'reservation') out.push({ key: 'closed', step: 2, pin: true, text: `${closed} (${fmtDate(b.date)}).` })
-  const rs = b.room && day.roomStates[b.room]
+  const rs = b.room && (b.time && day.statesAt ? day.statesAt(b.time) : day.roomStates)[b.room]
   if (rs && !rs.open) out.push({ key: 'room', step: 3, pin: true, text: `${rooms.find(r => r.key === b.room)?.name} is closed: ${rs.reason}.` })
   if (b.kind !== 'walkin' && b.party > (settings.maxParty || 12)) out.push({ key: 'big', step: 1, pin: true, text: `Parties over ${settings.maxParty || 12} need manager approval or go to Teresa as an event.` })
   if (b.kind === 'reservation' && b.time) {
@@ -79,7 +81,7 @@ export function useApproval(ctx, issues) {
   const [pin, setPin] = useState(null)
   const needsPin = issues.some(i => i.pin) && !can(ctx.role, 'override')
   const approve = fn => (needsPin ? setPin(() => fn) : fn(issues.some(i => i.pin) ? ctx.user : null))
-  const sheet = pin && <PinSheet settings={ctx.settings} reason={issues.filter(i => i.pin).map(i => i.text).join(' ')} onClose={() => setPin(null)} onOk={() => { const fn = pin; setPin(null); fn('Manager PIN') }} />
+  const sheet = pin && <PinSheet settings={ctx.settings} reason={issues.filter(i => i.pin).map(i => i.text).join(' ')} onClose={() => setPin(null)} onOk={who => { const fn = pin; setPin(null); fn(who) }} />
   return { needsPin, approve, sheet }
 }
 

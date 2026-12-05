@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAccess, visibleTools, canUse, signOut, TOOLS } from '../lib/access.js'
 import { shell } from '../lib/supabase.js'
-import { useLocal } from '../ui.jsx'
+import { useLocal, Sheet, Field } from '../ui.jsx'
 import { SignIn, SetPassword } from './SignIn.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { CalendarPage } from './Calendar.jsx'
@@ -62,10 +62,14 @@ function Redirect({ to }) {
 }
 
 function Bar({ acc, back }) {
+  const [pin, setPin] = useState(false)
+  const mgr = acc.me && ['owner', 'manager'].includes(acc.me.role)
   return (
     <header className="shellbar">
+      {pin && <MyPin onClose={() => setPin(false)} />}
       {back ? <button className="hbtn" onClick={() => go('/')}>‹ Home</button> : <span className="brand">Clubhouse</span>}
       <span className="grow" />
+      {mgr && !back && <button className="hbtn" onClick={() => setPin(true)}>My PIN</button>}
       {acc.me?.role === 'owner' && !back && <button className="hbtn icon" onClick={() => go('/settings')} aria-label="Settings" title="Settings"><Gear /></button>}
       {acc.session
         ? <button className="hbtn" onClick={async () => { await signOut(); go('/') }}>Sign out</button>
@@ -179,3 +183,33 @@ const Gear = () => (
     <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z" />
   </svg>
 )
+
+// A manager's own override PIN for Reservations. Overrides are saved on the reservation with their name.
+function MyPin({ onClose }) {
+  const [has, setHas] = useState(null)
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { shell.rpc('has_my_pin').then(({ data }) => setHas(!!data)) }, [])
+  const digits = v => v.replace(/\D/g, '').slice(0, 8)
+  const save = async () => {
+    if (a.length < 4) return setMsg('Use 4 to 8 digits.')
+    if (a !== b) return setMsg("The two PINs don't match.")
+    setBusy(true); setMsg('')
+    const { error } = await shell.rpc('set_my_pin', { p_pin: a })
+    setBusy(false)
+    if (error) return setMsg(error.message)
+    onClose()
+  }
+  return (
+    <Sheet title={has ? 'Change my PIN' : 'Set my PIN'} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>}>
+      <div className="stack">
+        <Field label="New PIN"><input className="in" type="password" inputMode="numeric" autoComplete="new-password" value={a} onChange={e => setA(digits(e.target.value))} autoFocus /></Field>
+        <Field label="Again"><input className="in" type="password" inputMode="numeric" autoComplete="new-password" value={b} onChange={e => setB(digits(e.target.value))} onKeyDown={e => e.key === 'Enter' && save()} /></Field>
+        {msg && <div className="formerr">{msg}</div>}
+      </div>
+    </Sheet>
+  )
+}

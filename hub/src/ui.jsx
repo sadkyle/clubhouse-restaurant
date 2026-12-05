@@ -1,3 +1,4 @@
+import { shell } from './lib/supabase.js'
 import { useEffect, useRef, useState } from 'react'
 
 // Drag a modal by its header (desktop and tablet widths). Buttons and fields in the header still work.
@@ -81,18 +82,31 @@ export const Switch = ({ on, onChange, label }) => (
   <button type="button" className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={!!on} aria-label={label} onClick={() => onChange(!on)} />
 )
 
-// Manager PIN gate with v10's keypad. Calls onOk when the right PIN goes in.
+// Who a manager PIN belongs to. Each manager sets their own PIN in the hub; until anyone has, the shared PIN in Settings works.
+export async function checkManagerPin(pin, settings) {
+  const { data, error } = await shell.rpc('check_pin', { p_pin: pin })
+  if (!error && data?.name) return data.name
+  if ((error || data?.none) && settings?.managerPin && pin === String(settings.managerPin)) return 'Manager PIN'
+  return null
+}
+
+// Manager PIN gate with v10's keypad. Calls onOk(name) with the manager whose PIN went in.
 export function PinSheet({ settings, reason, onOk, onClose, title = 'Manager PIN' }) {
-  const target = String(settings.managerPin || '')
   const [pin, setPin] = useState('')
   const [bad, setBad] = useState(false)
-  const tryPin = p => { if (p === target) onOk(); else { setBad(true); setPin(''); setTimeout(() => setBad(false), 500) } }
+  const [busy, setBusy] = useState(false)
+  const tryPin = async p => {
+    if (busy || p.length < 4) return
+    setBusy(true)
+    const who = await checkManagerPin(p, settings).catch(() => null)
+    setBusy(false)
+    if (who) onOk(who); else { setBad(true); setPin(''); setTimeout(() => setBad(false), 500) }
+  }
   const press = k => {
     if (k === 'del') { setPin(p => p.slice(0, -1)); return }
     if (k === 'ok') { tryPin(pin); return }
-    if (pin.length >= Math.max(4, target.length)) return
-    const np = pin + k; setPin(np)
-    if (np.length === target.length) setTimeout(() => tryPin(np), 120)
+    if (pin.length >= 8) return
+    setPin(pin + k)
   }
   useEffect(() => {
     const kd = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter') press('ok') }
@@ -102,15 +116,29 @@ export function PinSheet({ settings, reason, onOk, onClose, title = 'Manager PIN
     <Sheet title={title} sub={reason} onClose={onClose}>
       <div className="pinpad">
         <div className={'pindots' + (bad ? ' bad' : '')} aria-live="polite" aria-label={bad ? 'Wrong PIN' : `${pin.length} digits entered`}>
-          {Array.from({ length: Math.max(4, target.length) }, (_, i) => <i key={i} className={pin.length > i ? 'on' : ''} />)}
+          {Array.from({ length: Math.max(4, pin.length) }, (_, i) => <i key={i} className={pin.length > i ? 'on' : ''} />)}
         </div>
         <div className="keys">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(k => (
-            <button key={k} className={'key' + (k === 'ok' ? ' ok' : '')} onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k === 'ok' ? 'Enter' : k}>{k === 'del' ? '⌫' : k === 'ok' ? '✓' : k}</button>
+            <button key={k} className={'key' + (k === 'ok' ? ' ok' : '')} disabled={busy} onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k === 'ok' ? 'Enter' : k}>{k === 'del' ? '⌫' : k === 'ok' ? '✓' : k}</button>
           ))}
         </div>
       </div>
     </Sheet>
+  )
+}
+
+// Exit this app: the same top-left button in every hub app. Confirms, then goes back to the hub home.
+export function ExitApp({ className = 'hbtn' }) {
+  const [ask, setAsk] = useState(false)
+  return (
+    <>
+      <button type="button" className={className + ' exitapp'} onClick={() => setAsk(true)}>Exit</button>
+      {ask && (
+        <Sheet title="Exit this app?" onClose={() => setAsk(false)}
+          footer={<><button className="btn" onClick={() => setAsk(false)}>Cancel</button><button className="btn primary" onClick={() => window.location.assign('/')}>Exit</button></>} />
+      )}
+    </>
   )
 }
 

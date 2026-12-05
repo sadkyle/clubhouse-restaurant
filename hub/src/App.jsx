@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDay, actions } from './lib/store.js'
-import { roomState } from './lib/floor.js'
+import { statesFor, mealWin } from './lib/floor.js'
 import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
 import { ROLES, can, tableStatus, tableRefs, tablesIn, tableText } from './lib/service.js'
 import { TonightSheet } from './Tonight.jsx'
-import { useLocal, Sheet } from './ui.jsx'
+import { useLocal, Sheet, checkManagerPin, ExitApp } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
@@ -87,7 +87,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   setClock24(settings.clock24)
   const meal = mealPick || (day.settings && !slots(date, 'dinner', settings).length && slots(date, 'lunch', settings).length ? 'lunch' : 'dinner')
   const rooms = day.floor?.rooms || []
-  const roomStates = useMemo(() => Object.fromEntries(rooms.map(r => [r.key, roomState(r, { events: day.events, roomDays: day.roomDays, settings })])), [rooms, day.events, day.roomDays, settings])
+  const roomStates = useMemo(() => statesFor(rooms, day, settings, mealWin(meal, settings)), [rooms, day.events, day.roomDays, settings, meal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!roomKey && rooms.length) setRoomKey((rooms.find(r => roomStates[r.key]?.open) || rooms[0]).key) }, [rooms, roomStates, roomKey])
   useEffect(() => { if (role !== 'manager' && page === 'settings') setPage('host') }, [role, page])
 
@@ -237,6 +237,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   return (
     <div className={'app' + (date !== today() ? ' offday' : '')} style={{ '--listw': listW + 'px' }}>
       <header className="hdr">
+        <ExitApp className="hbtn" />
         <a className="brand homelink" href="/">Clubhouse</a>
         <div className="mobbrand show-sm"><b>Clubhouse</b><small>{live.length} RES · {covers} COVERS</small></div>
         <select className="hbtn hide-sm" value={page === 'host' ? view : ''} aria-label="View" onChange={e => { setView(e.target.value); setPage('host') }}>
@@ -365,7 +366,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
 function Lock({ settings, onOpen }) {
   const [pin, setPin] = useState('')
   const [bad, setBad] = useState(false)
-  const go = () => { if (pin === String(settings.managerPin)) onOpen(); else { setBad(true); setPin('') } }
+  const go = async () => { if (await checkManagerPin(pin, settings).catch(() => null)) onOpen(); else { setBad(true); setPin('') } }
   return (
     <div className="lock">
       <h1>Clubhouse</h1>
