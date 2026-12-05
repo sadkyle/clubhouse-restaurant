@@ -4,62 +4,73 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#1d6a45">
+<meta name="theme-color" content="#7b3418">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Applebrook Floor Plans</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Playfair+Display:wght@600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* Layout: slim top bar (name, totals, undo, menu). Heading row over the plan: room left,
    layout title centered, toggles right. Below: add-palette, room canvas in real inches, inspector. */
 :root {
-  --bg: #edf1ee;
-  --panel: #f8faf8;
-  --ink: #16211b;
-  --muted: #5b6a61;
-  --line: #d3dbd5;
-  --accent: #1d6a45;
-  --accent-soft: #dcefe3;
-  --floor: #fbfcfb;
-  --outside: #e4eae6;
-  --grid: #e9eeea;
-  --grid2: #d5ddd7;
-  --wall: #6f7f75;
+  --bg: #f5edd6;
+  --panel: #fefbf3;
+  --ink: #1c1008;
+  --muted: #7a5c3e;
+  --line: #e2d2b6;
+  --accent: #7b3418;
+  --accent-dk: #5c2610;
+  --accent-soft: #f6e6d8;
+  --brass: #c9973a;
+  --floor: #fffdf7;
+  --outside: #efe5d0;
+  --grid: #f2e9d7;
+  --grid2: #e3d4b8;
+  --wall: #4a2e1c;
   --table: #ffffff;
-  --table-edge: #7f8f85;
-  --svc: #e4eae5;
-  --svc-edge: #8b9a90;
-  --chair: #cdd6cf;
-  --chair-back: #a3b2a8;
-  --shape-edge: #7f8f85;
-  --line-ink: #44544a;
-  --danger: #b3392f;
-  --f-gray: #dfe5e1;
-  --f-green: #cde6d6;
-  --f-amber: #efe0b9;
-  --f-blue: #d1e1ec;
+  --table-edge: #8a6a4a;
+  --svc: #f2e8d6;
+  --svc-edge: #9c8062;
+  --chair: #e6d7bd;
+  --chair-back: #b4946d;
+  --shape-edge: #8a6a4a;
+  --line-ink: #4a3322;
+  --danger: #a3271b;
+  --f-gray: #ebe4d8;
+  --f-green: #dce6cf;
+  --f-amber: #f3e2b8;
+  --f-blue: #dbe4ea;
+  --sh-1: 0 1px 2px rgb(60 30 10 / .07), 0 1px 1px rgb(60 30 10 / .04);
+  --sh-2: 0 2px 6px rgb(60 30 10 / .07), 0 10px 28px rgb(60 30 10 / .08);
+  --sh-3: 0 24px 64px rgb(28 16 8 / .3), 0 4px 12px rgb(28 16 8 / .12);
+  --hi: inset 0 1px 0 rgb(255 255 255 / .6);
   --font-ui: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-num: 'DM Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #101512; --panel: #19201b; --ink: #e6ede8; --muted: #8fa096; --line: #2a352e;
-    --accent: #62c28d; --accent-soft: #1f3a2b; --floor: #151b17; --outside: #0e1310;
-    --grid: #1b241e; --grid2: #27332b; --wall: #6d7f73; --table: #2a342d; --table-edge: #78897e;
-    --svc: #202a23; --svc-edge: #5f7166; --chair: #3b4a40; --chair-back: #586d60;
-    --shape-edge: #6f8277; --line-ink: #a9b8ae; --danger: #ef7a6f;
-    --f-gray: #2c352f; --f-green: #24412f; --f-amber: #4a3d1f; --f-blue: #223645;
+    --bg: #17100b; --panel: #221810; --ink: #f2e7d5; --muted: #b59e80; --line: #3b2b1e;
+    --accent: #d98a5a; --accent-dk: #b86a3c; --accent-soft: #3a2216; --brass: #d9aa52; --floor: #1e1610; --outside: #130d09;
+    --grid: #261c14; --grid2: #33261b; --wall: #c2a47e; --table: #2e2219; --table-edge: #9c8062;
+    --svc: #2a1f17; --svc-edge: #8a6e50; --chair: #4a3828; --chair-back: #6e563e;
+    --shape-edge: #9c8062; --line-ink: #dcc8aa; --danger: #ef7a6f;
+    --f-gray: #33291f; --f-green: #2c3a22; --f-amber: #4a3a1c; --f-blue: #233140;
+    --sh-1: 0 1px 2px rgb(0 0 0 / .4); --sh-2: 0 2px 6px rgb(0 0 0 / .35), 0 10px 28px rgb(0 0 0 / .35);
+    --sh-3: 0 24px 64px rgb(0 0 0 / .6); --hi: inset 0 1px 0 rgb(255 255 255 / .05);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #101512; --panel: #19201b; --ink: #e6ede8; --muted: #8fa096; --line: #2a352e;
-  --accent: #62c28d; --accent-soft: #1f3a2b; --floor: #151b17; --outside: #0e1310;
-  --grid: #1b241e; --grid2: #27332b; --wall: #6d7f73; --table: #2a342d; --table-edge: #78897e;
-  --svc: #202a23; --svc-edge: #5f7166; --chair: #3b4a40; --chair-back: #586d60;
-  --shape-edge: #6f8277; --line-ink: #a9b8ae; --danger: #ef7a6f;
-  --f-gray: #2c352f; --f-green: #24412f; --f-amber: #4a3d1f; --f-blue: #223645;
+  --bg: #17100b; --panel: #221810; --ink: #f2e7d5; --muted: #b59e80; --line: #3b2b1e;
+  --accent: #d98a5a; --accent-dk: #b86a3c; --accent-soft: #3a2216; --brass: #d9aa52; --floor: #1e1610; --outside: #130d09;
+  --grid: #261c14; --grid2: #33261b; --wall: #c2a47e; --table: #2e2219; --table-edge: #9c8062;
+  --svc: #2a1f17; --svc-edge: #8a6e50; --chair: #4a3828; --chair-back: #6e563e;
+  --shape-edge: #9c8062; --line-ink: #dcc8aa; --danger: #ef7a6f;
+  --f-gray: #33291f; --f-green: #2c3a22; --f-amber: #4a3a1c; --f-blue: #233140;
+  --sh-1: 0 1px 2px rgb(0 0 0 / .4); --sh-2: 0 2px 6px rgb(0 0 0 / .35), 0 10px 28px rgb(0 0 0 / .35);
+  --sh-3: 0 24px 64px rgb(0 0 0 / .6); --hi: inset 0 1px 0 rgb(255 255 255 / .05);
   color-scheme: dark;
 }
 
@@ -368,10 +379,10 @@ dialog.wide { width: min(780px, calc(100vw - 32px)); }
 .rn { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 14px; background: var(--floor); border: 1px solid var(--line); border-radius: 8px; }
 .ttprev { width: 120px; height: 120px; display: grid; place-items: center; background: var(--accent-soft); border-radius: 12px; }
 .ttprev svg { width: 96px; height: 96px; }
-.cap-near { color: #b7791f; }
+.cap-near { color: #a8741c; }
 .cap-over { color: var(--danger); }
 #printAll { display: none; }
-body.pdfmode { --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #bbb; --accent: #1d6a45; --accent-soft: #fff;
+body.pdfmode { --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #bbb; --accent: #7b3418; --accent-soft: #fff;
   --floor: #fff; --outside: #fff; --grid: #eee; --grid2: #ddd; --wall: #333; --table: #fff; --table-edge: #333;
   --svc: #e6e6e6; --svc-edge: #555; --chair: #d6d6d6; --chair-back: #8a8a8a; --shape-edge: #555; --line-ink: #222;
   --f-gray: #e2e2e2; --f-green: #d5e9dc; --f-amber: #f1e6c6; --f-blue: #d8e6ef; color-scheme: light; }
@@ -410,7 +421,7 @@ body.pdfmode { --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #b
 .cdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .cdot.big { width: 14px; height: 14px; }
 .cdot.d { background: transparent; border: 2px solid var(--muted); box-sizing: border-box; }
-.cdot.r { background: #c4524a; } .cdot.y { background: #d19a2a; } .cdot.g { background: #3d8b63; } .cdot.x { background: #9aa39d; opacity: .7; }
+.cdot.r { background: #b23a2a; } .cdot.y { background: #c9973a; } .cdot.g { background: #5a7f3c; } .cdot.x { background: #a8998a; opacity: .7; }
 .calday { display: grid; gap: 10px; }
 .calh2 { margin: 6px 0 0; font-size: 18px; }
 .evcard { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 10px; }
@@ -419,7 +430,7 @@ body.pdfmode { --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #b
 .evroom { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--floor); }
 .evroom .rn2 { flex: 1; font-size: 14px; font-weight: 500; }
 .evroom .btn { padding: 5px 10px; font-size: 13px; }
-.btn.isset { background: #3d8b63; color: #fff; border-color: #3d8b63; }
+.btn.isset { background: #5a7f3c; color: #fff; border-color: #5a7f3c; }
 .calnew { margin-top: 2px; }
 .calwrap { display: grid; gap: 16px; }
 @media (min-width: 900px) { .page#viewCalendar { max-width: 1280px; } .calwrap { grid-template-columns: 2fr 1fr; align-items: start; } .calday { position: sticky; top: 12px; } }
@@ -491,7 +502,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
 
 @media print {
   :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
-    --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #bbb; --accent: #1d6a45; --accent-soft: #fff;
+    --bg: #fff; --panel: #fff; --ink: #111; --muted: #444; --line: #bbb; --accent: #7b3418; --accent-soft: #fff;
     --floor: #fff; --outside: #fff; --grid: #eee; --grid2: #ddd; --wall: #333; --table: #fff; --table-edge: #333;
     --svc: #e6e6e6; --svc-edge: #555; --chair: #d6d6d6; --chair-back: #8a8a8a; --shape-edge: #555; --line-ink: #222;
     --f-gray: #e2e2e2; --f-green: #d5e9dc; --f-amber: #f1e6c6; --f-blue: #d8e6ef;
@@ -547,6 +558,31 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
 .cdot.w { background: repeating-linear-gradient(45deg, var(--muted) 0 2px, transparent 2px 4px); border: 1px solid var(--muted); box-sizing: border-box; }
 .fbrow { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--floor); cursor: pointer; font: inherit; color: inherit; text-align: left; width: 100%; }
 .fbrow:hover { border-color: var(--accent); }
+
+/* Look pass (house palette): depth, display type, refined controls. Print and PDF keep their own paper colors. */
+body { background: var(--bg); }
+.brand, .ptitle, .hero h1, .card h2, dialog h2, .calbar h2, .calh2, .drawer h2, .inspector h2, .shbar h1, .shbye h1, .roomsel, .title { font-family: var(--font-display); letter-spacing: 0; }
+.brand { color: var(--accent); font-size: 22px; }
+.club { color: var(--brass); }
+.card, .tabwrap, .srow, .evcard, .tpl, .inspector { box-shadow: var(--sh-1); border-color: var(--line); }
+.card { transition: box-shadow .18s ease, transform .18s ease, border-color .18s ease; }
+.card:hover:not(:disabled) { box-shadow: var(--sh-2); transform: translateY(-1px); }
+.card .ci { background: linear-gradient(180deg, var(--accent-soft), color-mix(in srgb, var(--accent-soft) 70%, var(--brass) 30%)); box-shadow: var(--hi); }
+.scroller { box-shadow: var(--sh-2); border-color: var(--line); }
+.tile, .pill, .iconbtn, .btn, .seg button, .calc:not(.empty), .evrow, .fbtn, .fbrow, .crow { box-shadow: var(--sh-1), var(--hi); }
+.tile:hover:not(:disabled), .pill:hover, .iconbtn:hover:not(:disabled), .btn:hover:not(:disabled), .calc:not(.empty):hover, .evrow:hover { box-shadow: var(--sh-2), var(--hi); }
+.btn.primary { background: linear-gradient(180deg, var(--accent), var(--accent-dk)); border-color: var(--accent-dk); color: #fbf3e6; box-shadow: 0 1px 2px rgb(60 30 10 / .2), inset 0 1px 0 rgb(255 255 255 / .14); }
+.btn.primary:hover:not(:disabled) { border-color: var(--accent-dk); filter: brightness(1.05); }
+.menu { box-shadow: var(--sh-3); border-color: var(--line); }
+dialog { box-shadow: var(--sh-3); border-color: var(--line); border-radius: 14px; }
+dialog::backdrop { background: rgb(28 16 8 / .5); backdrop-filter: blur(2px); }
+.drawer { box-shadow: -12px 0 40px rgb(28 16 8 / .2); }
+.toast { box-shadow: var(--sh-3); }
+.calc.today .cn { background: var(--accent); color: #fbf3e6; }
+.rptab[aria-selected="true"] { box-shadow: var(--hi); }
+.banner { box-shadow: var(--sh-1); }
+@media print { .card, .tabwrap, .srow, .evcard, .tpl, .inspector, .scroller, .tile, .pill, .iconbtn, .btn { box-shadow: none !important; } }
+body.pdfmode .scroller { box-shadow: none; }
 </style>
 <script>try{var __t=localStorage.getItem('applebrook-theme');if(__t==='light'||__t==='dark')document.documentElement.setAttribute('data-theme',__t)}catch(e){}</script>
 
@@ -4781,7 +4817,7 @@ dialog .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
       });
       rdPoly.forEach(function (q, i) {
         var c = el('circle', { 'class': 'rdpt', cx: q[0], cy: q[1], r: hr, 'data-pt': i }, sv);
-        c.setAttribute('style', 'fill:' + (i === rdSelPt ? '#e8590c' : '#2a6fdb') + ';stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:grab');
+        c.setAttribute('style', 'fill:' + (i === rdSelPt ? '#c9973a' : '#7b3418') + ';stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:grab');
       });
     }
     $('rdPolyDel').disabled = !(rdPoly && rdSelPt >= 0 && rdPoly.length > 3);

@@ -904,3 +904,30 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .choosegrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .choosegrid .btn { min-height: 64px; font-size: 17px; }
 .seatwhere + .choose2, .seatwhere + .choosecount { margin-top: 14px; }
+
+/* Look pass: shared depth and finish across the hub. Same house palette, soft shadows, no textures. */
+:root {
+  --sh-1: 0 1px 2px rgb(60 30 10 / .07), 0 1px 1px rgb(60 30 10 / .04);
+  --sh-2: 0 2px 6px rgb(60 30 10 / .07), 0 10px 28px rgb(60 30 10 / .08);
+  --sh-3: 0 24px 64px rgb(28 16 8 / .3), 0 4px 12px rgb(28 16 8 / .12);
+  --hi: inset 0 1px 0 rgb(255 255 255 / .6);
+  --walnut: #3a2414;
+  --tool-floorplans: #b07f2a;
+  --tool-reservations: var(--rust);
+  --tool-function-sheets: var(--walnut);
+}
+.hdr, .shellbar { background: linear-gradient(180deg, #86391a 0%, var(--rust) 55%, #6f2e15 100%); box-shadow: 0 1px 0 rgb(0 0 0 / .18), 0 4px 14px rgb(28 16 8 / .18); position: relative; z-index: 3; }
+.brand { letter-spacing: .01em; }
+.btn { box-shadow: var(--sh-1), var(--hi); transition: box-shadow .15s ease, border-color .15s ease, background .15s ease; }
+.btn:hover:not(:disabled) { box-shadow: var(--sh-2), var(--hi); }
+.btn.primary { background: linear-gradient(180deg, #86391a, var(--rust-dk)); border-color: var(--rust-dk); color: #FBF3E6; box-shadow: 0 1px 2px rgb(60 30 10 / .22), inset 0 1px 0 rgb(255 255 255 / .14); }
+.btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #8f3e1d, #521f0c); }
+.pill { box-shadow: var(--sh-1); transition: box-shadow .15s ease; }
+.pill:hover { box-shadow: var(--sh-2); }
+.in { box-shadow: inset 0 1px 2px rgb(60 30 10 / .05); }
+.scrim { background: rgb(28 16 8 / .46); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.sheet { box-shadow: var(--sh-3); }
+@media (min-width: 761px) { .sheet { border-radius: 12px; } }
+.panelsheet { box-shadow: var(--sh-2); }
+.choice { box-shadow: var(--sh-1), var(--hi); transition: box-shadow .15s ease, border-color .15s ease; }
+.choice:hover { box-shadow: var(--sh-2), var(--hi); }

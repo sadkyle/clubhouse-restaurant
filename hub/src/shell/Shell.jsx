@@ -129,11 +129,11 @@ function Tiles({ list, onOrder }) {
   return (
     <div className="tiles">
       {list.map(t => (
-        <button key={t.key} ref={el => { refs.current[t.key] = el }} className={'tile' + (drag?.key === t.key ? ' lifted' : '')}
+        <button key={t.key} ref={el => { refs.current[t.key] = el }} className={'tile t-' + t.key + (drag?.key === t.key ? ' lifted' : '')}
           style={drag?.key === t.key ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
           onPointerDown={e => down(e, t.key)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDrag(null) }}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leave(t.path) } }}>
-          <span className="tileicon"><ToolIcon k={t.key} /></span>
+          <span className="tileicon" style={{ '--tool': `var(--tool-${t.key})` }}><ToolIcon k={t.key} /></span>
           <span className="tilename">{t.name}</span>
         </button>
       ))}
