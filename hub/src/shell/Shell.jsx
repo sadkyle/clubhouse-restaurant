@@ -4,6 +4,8 @@ import { shell } from '../lib/supabase.js'
 import { useLocal } from '../ui.jsx'
 import { SignIn, SetPassword } from './SignIn.jsx'
 import { SettingsPage } from './Settings.jsx'
+import { CalendarPage } from './Calendar.jsx'
+import { FunctionSheets } from '../fsheets/FSheets.jsx'
 
 const go = (to, replace) => { window.history[replace ? 'replaceState' : 'pushState'](null, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }
 
@@ -31,16 +33,21 @@ export default function Shell() {
   if (acc.loading) return <div className="shell" />
   if (path === '/sign-in') {
     if (acc.session) return <Redirect to={nextPath()} />
-    return <SignIn onDone={() => leave(nextPath())} />
+    return <SignIn onDone={() => acc.reload()} />
   }
   if (path === '/settings') {
     if (!acc.session) return <Redirect to="/sign-in?next=/settings" />
     if (acc.me?.role !== 'owner') return <Redirect to="/" />
     return <SettingsPage acc={acc} onHome={() => go('/')} />
   }
-  if (path === '/function-sheets') {
-    if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/function-sheets'} />
-    return <ComingSoon name="Function Sheets" acc={acc} />
+  if (path === '/calendar') {
+    if (!canUse(acc.me, acc.tools, 'calendar')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/calendar'} />
+    return <CalendarPage acc={acc} go={go} />
+  }
+  const fsm = path.match(/^\/function-sheets(?:\/([0-9a-f-]{36}))?$/)
+  if (fsm) {
+    if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path + window.location.search)} />
+    return <FunctionSheets acc={acc} go={go} eventId={fsm[1]} />
   }
   if (path !== '/') return <Redirect to="/" />
   return <Home acc={acc} />
@@ -141,23 +148,13 @@ function Tiles({ list, onOrder }) {
   )
 }
 
-function ComingSoon({ name, acc }) {
-  return (
-    <div className="shell">
-      <Bar acc={acc} back />
-      <main className="soon">
-        <span className="tileicon big"><ToolIcon k="function-sheets" /></span>
-        <h1>{name}</h1>
-        <p>Coming soon</p>
-      </main>
-    </div>
-  )
-}
-
 export function ToolIcon({ k }) {
   const p = { width: 40, height: 40, viewBox: '0 0 40 40', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
   if (k === 'floorplans') return (
     <svg {...p}><rect x="5" y="7" width="30" height="26" rx="2" /><circle cx="14" cy="16" r="3.5" /><circle cx="26" cy="16" r="3.5" /><rect x="11" y="24" width="18" height="4" rx="1" /></svg>
+  )
+  if (k === 'calendar') return (
+    <svg {...p}><rect x="6" y="8" width="28" height="26" rx="2" /><path d="M6 15h28M13 5v6M27 5v6" /><path d="M12 21h4M18 21h4M24 21h4M12 27h4M18 27h4" /></svg>
   )
   if (k === 'reservations') return (
     <svg {...p}><rect x="6" y="9" width="28" height="25" rx="2" /><path d="M6 16h28M13 6v6M27 6v6" /><path d="M15 25l3.5 3.5L26 21" /></svg>

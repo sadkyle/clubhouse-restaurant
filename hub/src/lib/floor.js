@@ -1,6 +1,6 @@
 // Reads T's Tables data: rooms and table types (config), each room's default standard layout,
 // and event layouts from the shared calendar. Nothing here writes to floorplans.
-import { fp, must } from './supabase.js'
+import { sb, fp, must } from './supabase.js'
 import { tinfo, isSvc, chairCounts } from './tdraw.js'
 
 export async function loadFloor() {
@@ -30,13 +30,18 @@ export function tablesOf(items, types) {
 
 // Event layouts that touch a date. One row per event; rooms listed in data.event.rooms.
 export async function loadEvents(date) {
-  const rows = await must(fp.from('layouts').select('id,name,data').eq('kind', 'layout'))
-  return rows.filter(r => {
+  const [rows, hub] = await Promise.all([
+    must(fp.from('layouts').select('id,name,data').eq('kind', 'layout')),
+    // Club Calendar events with rooms close those rooms too.
+    must(sb.schema('club').from('events').select('id,title,rooms').lte('start_date', date).gte('end_date', date)).catch(() => []),
+  ])
+  const fromHub = hub.filter(e => e.rooms?.length).map(e => ({ id: 'club-' + e.id, name: e.title, rooms: e.rooms, data: null, club: true }))
+  return [...rows.filter(r => {
     const e = r.data?.event || {}
     if (!e.date) return false
     const end = e.multi && e.endDate ? e.endDate : e.date
     return date >= e.date && date <= end
-  }).map(r => ({ id: r.id, name: r.data.event.name || leaf(r.name), rooms: r.data.event.rooms || [], data: r.data }))
+  }).map(r => ({ id: r.id, name: r.data.event.name || leaf(r.name), rooms: r.data.event.rooms || [], data: r.data })), ...fromHub]
 }
 const leaf = s => String(s || '').split('/').pop()
 

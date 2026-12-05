@@ -1,0 +1,61 @@
+// Shared club calendar (club.events), saved places, and Function Sheets day sheets (fsheets.sheets).
+import { sb, fp, must } from './supabase.js'
+import { loadEventRanges } from './floor.js'
+import { addDays } from './time.js'
+
+export const club = sb.schema('club')
+export const fs = sb.schema('fsheets')
+
+// Every day an event covers, start to end.
+export function daysOf(ev) {
+  const out = []
+  for (let d = ev.start_date; d <= ev.end_date && out.length < 60; d = addDays(d, 1)) out.push(d)
+  return out
+}
+
+export async function listEvents(from, to) {
+  return must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))
+}
+export async function getEvent(id) {
+  const rows = await must(club.from('events').select('*').eq('id', id).limit(1))
+  return rows[0] || null
+}
+export async function saveEvent(ev) {
+  const { id, created_at, updated_at, created_by, org_id, location_id, ...body } = ev
+  if (id) return (await must(club.from('events').update(body).eq('id', id).select()))[0]
+  return (await must(club.from('events').insert(body).select()))[0]
+}
+export async function deleteEvent(id) {
+  await must(club.from('events').delete().eq('id', id))
+}
+
+// Floor plan events from T's Tables, for the calendar: [{ id, name, rooms, start, end }].
+export async function floorEvents() {
+  try { return await loadEventRanges() } catch { return [] }
+}
+
+// Dining rooms from T's Tables config, in her order.
+export async function diningRooms() {
+  const cfg = await must(fp.from('layouts').select('data').eq('kind', 'config').order('updated_at', { ascending: false }).limit(1))
+  const c = cfg[0]?.data || { rooms: {}, roomOrder: [] }
+  const order = (c.roomOrder || Object.keys(c.rooms)).filter(k => c.rooms[k] && !c.rooms[k].gone)
+  return order.map(k => ({ key: k, name: c.rooms[k].name }))
+}
+
+export async function listPlaces() {
+  return must(club.from('places').select('id,name,sort').order('sort').order('name'))
+}
+export async function addPlace(name) {
+  return (await must(club.from('places').insert({ name }).select()))[0]
+}
+
+export async function sheetsFor(eventId) {
+  return must(fs.from('sheets').select('*').eq('event_id', eventId).order('day'))
+}
+export async function sheetDaysIn(eventIds) {
+  if (!eventIds.length) return []
+  return must(fs.from('sheets').select('event_id,day').in('event_id', eventIds))
+}
+export async function saveSheet(eventId, day, data) {
+  return (await must(fs.from('sheets').upsert({ event_id: eventId, day, data }, { onConflict: 'event_id,day' }).select()))[0]
+}

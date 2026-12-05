@@ -24,7 +24,12 @@ const VIEWS = [
 ]
 
 export default function App({ access = { role: null, canTest: true, name: '' } }) {
-  const [date, setDate] = useState(today())
+  // ?date=YYYY-MM-DD opens that day (links from the Club Calendar), then the URL is cleaned.
+  const [date, setDate] = useState(() => {
+    const d = new URLSearchParams(window.location.search).get('date')
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { window.history.replaceState(null, '', window.location.pathname); return d }
+    return today()
+  })
   const day = useDay(date)
   const [mealPick, setMeal] = useState(null)
   const [view, setView] = useLocal('hub.layout', 'split')

@@ -3,6 +3,7 @@ import { sb, shell } from './supabase.js'
 
 // The hub's tools, in default tile order. Paths are the URL extensions.
 export const TOOLS = [
+  { key: 'calendar', name: 'Club Calendar', path: '/calendar' },
   { key: 'floorplans', name: 'Floor Plans', path: '/floorplans/' },
   { key: 'reservations', name: 'Reservations', path: '/reservations/' },
   { key: 'function-sheets', name: 'Function Sheets', path: '/function-sheets' },
@@ -40,6 +41,13 @@ export function hasApp(me, key) {
   if (me.role === 'owner') return true
   if (me.role === 'public' && key === 'reservations') return false
   return (me.apps || []).includes(key)
+}
+
+// Can change things in the tool: login off for it (open means full access), the owner, or a manager with it.
+export function canEdit(me, tools, key) {
+  if (toolOpen(tools, key)) return true
+  if (!me) return false
+  return me.role === 'owner' || (me.role === 'manager' && (me.apps || []).includes(key))
 }
 
 // Can open the tool right now: login is off for it, or it's on their account.
