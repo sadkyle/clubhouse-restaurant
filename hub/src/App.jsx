@@ -7,6 +7,7 @@ import { TonightSheet } from './Tonight.jsx'
 import { useLocal, Sheet, checkManagerPin, ExitApp } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
+import { RoomTrack } from './Track.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
 import { BookingModal, Calendar } from './BookingModal.jsx'
 import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner, ArriveChooser, SeatChooser } from './Sheets.jsx'
@@ -49,6 +50,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   const setPanelId = id => setPanel(id ? { id } : null)
   const [focusId, setFocusId] = useState(null)
   const [moveAsk, setMoveAsk] = useState(null)
+  const tabSeen = useRef(null)
 
   // Roll the service date over at midnight when it was showing today.
   const lastToday = useRef(today())
@@ -164,8 +166,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   )
 
   // v10 table tap: closed → reopen sheet, sat → quick sheet, reserved → reservation, open → book it.
-  const onTable = (t, s) => {
-    const rm = room
+  const onTable = (t, s, rm = room) => {
     if (s.status === 'blocked' || s.status === 'dirty') return open({ kind: 'tstate', room: rm.key, table: t.id })
     if ((s.status === 'sat' || s.status === 'reserved') && s.res) {
       if (wide()) { setPanelId(s.res.id); setListOpen(true); return }
@@ -215,20 +216,28 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
       {serviceBar()}
       <div className="roomtabs" role="tablist">
         {tabRooms.map(r => (
-          <button key={r.key} role="tab" aria-selected={r.key === shownRoom.key} className={'roomtab' + (r.key === shownRoom.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}>
+          <button key={r.key} role="tab" aria-selected={r.key === shownRoom.key} className={'roomtab' + (r.key === shownRoom.key ? ' on' : '')} onClick={() => setRoomKey(r.key)}
+            ref={el => { if (el && r.key === shownRoom.key && tabSeen.current !== r.key) { tabSeen.current = r.key; el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) } }}>
             {roomStates[r.key]?.event ? <>{r.name}<span className="evtag">{roomStates[r.key].event.name}</span></> : <><span className={'dot' + (roomStates[r.key]?.open ? '' : ' off')} />{r.name}</>}
           </button>
         ))}
       </div>
-      <div className={'floorwrap' + (roomStates[shownRoom.key]?.open ? '' : ' shut')}>
-        <FloorMap room={shownRoom} state={roomStates[shownRoom.key]} ctx={ctx} types={day.floor.types} onTable={onTable} highlight={(sheetRes || panelRes || focusRes) ? tablesIn(sheetRes || panelRes || focusRes, shownRoom.key) : []} />
-        {!roomStates[shownRoom.key]?.open && (
-          <div className="shutcard">
-            <b>{roomStates[shownRoom.key].event ? roomStates[shownRoom.key].event.name : `${shownRoom.name} closed`}</b>
-            <span>{roomStates[shownRoom.key].event ? 'Private event' : roomStates[shownRoom.key].reason}</span>
-          </div>
-        )}
-      </div>
+      <RoomTrack key={tabRooms.map(r => r.key).join('|')} rooms={tabRooms} index={Math.max(0, tabRooms.indexOf(shownRoom))} onIndex={i => setRoomKey(tabRooms[i].key)}
+        render={(rm, current) => {
+          const st = roomStates[rm.key] || {}
+          const hlRes = current ? (sheetRes || panelRes || focusRes) : null
+          return (
+            <div className={'floorwrap' + (st.open ? '' : ' shut')}>
+              <FloorMap room={rm} state={st} ctx={ctx} types={day.floor.types} onTable={(t, s) => onTable(t, s, rm)} highlight={hlRes ? tablesIn(hlRes, rm.key) : []} />
+              {!st.open && (
+                <div className="shutcard">
+                  <b>{st.event ? st.event.name : `${rm.name} closed`}</b>
+                  <span>{st.event ? 'Private event' : st.reason}</span>
+                </div>
+              )}
+            </div>
+          )
+        }} />
       {closed && <div className="closedstrip">Clubhouse closed today</div>}
       <div className="floorbar"><Legend /><span style={{ marginLeft: 'auto' }}>{live.length} parties · {covers} covers</span></div>
     </section>

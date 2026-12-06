@@ -411,9 +411,9 @@ export function SeatChooser({ r, ctx, act, onClose, onFull }) {
         <button className="linkbtn" onClick={onFull}>{r.tables.length ? 'Change table' : 'Pick a table'}</button>
       </div>
       {!some
-        ? <div className="choose2">
-            <button className="btn big primary" disabled={busy} onClick={() => seat(false)}>Seat all</button>
-            <button className="btn big" disabled={r.party_size < 2} onClick={() => setSome(true)}>Seat some</button>
+        ? <div className="choose2 seatpair">
+            <button className="btn big primary" disabled={busy} onClick={() => seat(false)}>Seat</button>
+            <button className="btn partialbtn" disabled={r.party_size < 2} onClick={() => setSome(true)}>Partial seat</button>
           </div>
         : <div className="choosecount"><Stepper value={count} min={1} max={r.party_size - 1} onChange={setCount} /><span>of {r.party_size}</span></div>}
     </Sheet>

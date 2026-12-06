@@ -58,13 +58,8 @@ function Table({ t, types, s, hl, onClick, room, numbers }) {
   const res = s?.res && (st === 'sat' || st === 'reserved') ? s.res : null
   const booked = !numbers && st === 'reserved' && res
   const tag = res ? res.name.split(' ').slice(-1)[0] : ''
-  const rot = ((t.rot || 0) % 180 + 180) % 180
-  const upright = rot > 45 && rot < 135
-  const across = (isRound(T) ? T.w * 0.74 : (upright ? T.h : T.w) * 0.88) - 2
-  const tall = (isRound(T) ? T.w * 0.74 : (upright ? T.w : T.h) * 0.86) - 2
-  const pTxt = booked ? String(res.party_size) : '', tTxt = booked ? fmtShort(res.time) : ''
-  const fsP = booked ? clamp(Math.min(tall * 0.56, across / (pTxt.length * 0.62)), 8, 34) : 0
-  const fsT = booked ? clamp(Math.min(tall * 0.36, across / (tTxt.length * 0.56)), 7, 20) : 0
+  const pTxt = booked ? String(res.party_size) : '', tTxt = booked ? fmtShort(res.time).replace(/[ap]m$/, '') : ''
+  const { fsP, fsT } = booked ? fitBooked(pTxt, tTxt, T, t.rot || 0) : { fsP: 0, fsT: 0 }
   const satTop = st === 'sat' && res
   const tagW = tag.length * 7.6 + 16
   const tagY = (isRound(T) ? T.w / 2 : Math.max(T.w, T.h) / 2) + GAP + CHAIR_D / 2 + 11
@@ -85,8 +80,8 @@ function Table({ t, types, s, hl, onClick, room, numbers }) {
         })()}
         <g transform={`rotate(${-(t.rot || 0)})`}>
           {booked ? <>
-            <text className="tlabel party" fontSize={fsP} y={-(fsT * 0.55) - 1}>{pTxt}</text>
-            <text className="tlabel ttime" fontSize={fsT} y={fsP * 0.5 + 1}>{tTxt}</text>
+            <text className="tlabel party" fontSize={fsP} y={-(fsT * GLYPH_H + fsP * LINE_GAP) / 2}>{pTxt}</text>
+            <text className="tlabel ttime" fontSize={fsT} y={(fsP * GLYPH_H + fsP * LINE_GAP) / 2}>{tTxt}</text>
           </> : fit.lines.map((ln, i) => <text key={i} className={'tlabel' + (svc ? '' : ' num') + (partial ? ' onpartial' : '')} fontSize={fs} y={satTop ? -fs * 0.6 : nl > 1 ? (i - (nl - 1) / 2) * fs * 1.15 : (showSub ? -fs * 0.35 : 0)}>{ln}</text>)}
           {showSub && <text className="tseats" fontSize={fs * (minD < 40 ? 0.52 : 0.62)} y={fs * (minD < 40 ? 0.7 : 0.75)}>{seatNum(cc.n, cc.hc)}</text>}
         </g>
@@ -99,6 +94,29 @@ function Table({ t, types, s, hl, onClick, room, numbers }) {
       )}
     </g>
   )
+}
+
+// Party size over time, sized as large as fits inside the table outline at its rotation.
+// The text stays upright on screen, so its box is checked against the rotated table shape.
+const GLYPH_H = 0.76, LINE_GAP = 0.1, TIME_RATIO = 0.74
+const P_CHAR = 0.64, T_CHAR = 0.56
+export function fitBooked(pTxt, tTxt, T, rotDeg) {
+  const th = (rotDeg * Math.PI) / 180, c = Math.abs(Math.cos(th)), s = Math.abs(Math.sin(th))
+  // Does an upright box (bw x bh) fit inside the table at its rotation?
+  const fits = (bw, bh) => isRound(T)
+    ? Math.hypot(bw, bh) <= T.w * 0.86
+    : bw * c + bh * s <= T.w - 6 && bw * s + bh * c <= T.h - 6
+  const box = (fp, ft) => [Math.max(pTxt.length * P_CHAR * fp, tTxt.length * T_CHAR * ft), (GLYPH_H + LINE_GAP) * fp + GLYPH_H * ft]
+  // Largest size with the time at its usual share of the party size.
+  let lo = 0, hi = 60
+  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(...box(m, m * TIME_RATIO))) lo = m; else hi = m }
+  let fsP = lo
+  const fsT = fsP * TIME_RATIO
+  // The time line usually sets the width; the party size takes up any room left over.
+  lo = fsP; hi = fsP * 1.6
+  for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (fits(...box(m, fsT))) lo = m; else hi = m }
+  fsP = lo
+  return { fsP: clamp(fsP, 5, 44), fsT: clamp(fsT, 4, 30) }
 }
 
 function Item({ it, types, stats, fixture }) {
