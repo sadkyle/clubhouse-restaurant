@@ -1,6 +1,7 @@
 // Settings: collapsed sections, one open at a time, each with a one-line summary.
 import { useState } from 'react'
-import { Field, Opts, Switch, MultiPick } from './ui.jsx'
+import { Field, Opts, Switch, MultiPick, SaveAsk } from './ui.jsx'
+import { useUnsaved, registerResolver, dropLeft } from './lib/unsaved.js'
 import { ImportPanel } from './Import.jsx'
 import { WAITING_AREAS } from './Sheets.jsx'
 import { DIET_DEFAULTS } from './lib/rules.js'
@@ -13,10 +14,18 @@ const MOL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'Au
 const WD_OPTS = WDL.map((d, i) => ({ value: i, label: d }))
 const MO_OPTS = MOL.map((m, i) => ({ value: i + 1, label: m }))
 
+registerResolver('res-settings', {
+  save: e => must(res.from('settings').update({ data: e.data }).eq('id', 1)),
+  discard: () => {},
+})
+
 export function SettingsPage({ ctx, act, onClose }) {
   const { settings, rooms, servers } = ctx
   const [s, setS] = useState(() => JSON.parse(JSON.stringify(settings)))
   const [saved, setSaved] = useState('')
+  const [base, setBase] = useState(() => JSON.stringify(settings))
+  const [askLeave, setAskLeave] = useState(false)
+  const dirty = JSON.stringify(s) !== base
   const [open, setOpen] = useState(null)
   const [extraWd, setExtraWd] = useState([])
   const [roomLimits, setRoomLimits] = useState(false)
@@ -35,8 +44,10 @@ export function SettingsPage({ ctx, act, onClose }) {
     set({ seasonalClosedWeekdays: next })
   }
   const save = async () => {
-    try { await must(res.from('settings').update({ data: s }).eq('id', 1)); setSaved('Saved.'); ctx.reloadStatic() } catch (e) { setSaved(e.message) }
+    try { await must(res.from('settings').update({ data: s }).eq('id', 1)); setBase(JSON.stringify(s)); dropLeft(['res-settings']); setSaved('Saved.'); ctx.reloadStatic() } catch (e) { setSaved(e.message); throw e }
   }
+  useUnsaved('res-settings', { dirty: () => dirty, save, stash: () => ({ id: 'res-settings', kind: 'res-settings', label: 'Reservations settings', data: s }) })
+  const back = () => (dirty ? setAskLeave(true) : onClose())
 
   const closedWd = s.closedWeekdays || [], closedMo = s.closedMonths || []
   const seasonalWds = WDL.map((_, i) => i).filter(i => !closedWd.includes(i) && (byWd[i] || extraWd.includes(i)))
@@ -141,9 +152,10 @@ export function SettingsPage({ ctx, act, onClose }) {
         <div className="row" style={{ marginBottom: 14 }}>
           <h1 style={{ fontSize: 24 }}>Settings</h1>
           <span style={{ marginLeft: 'auto' }} className="note">{saved}</span>
-          <button className="btn" onClick={onClose}>Back to service</button>
-          <button className="btn primary" onClick={save}>Save settings</button>
+          <button className="btn" onClick={back}>Back to service</button>
+          <button className="btn primary" onClick={() => save().catch(() => {})}>Save settings</button>
         </div>
+        {askLeave && <SaveAsk onCancel={() => setAskLeave(false)} onDiscard={() => { setAskLeave(false); onClose() }} onSave={async () => { try { await save(); setAskLeave(false); onClose() } catch { setAskLeave(false) } }} />}
         <div className="setlist">
           {sections.map(x => (
             <div key={x.key} className={'setsec' + (open === x.key ? ' open' : '')}>

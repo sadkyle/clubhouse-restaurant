@@ -53,8 +53,25 @@
   function button() {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'btn hubexit'; b.textContent = 'Exit';
-    b.addEventListener('click', function () { var d = dialog(); d.style.transform = ''; d.showModal(); });
+    b.addEventListener('click', function () {
+      // In the editor, T's Tables' own Close runs first (Save / Save to drafts / Discard / Cancel); once it lets go, back to the hub.
+      var close = document.getElementById('hdClose');
+      if (close && close.offsetParent) { close.click(); followClose(close); return; }
+      var d = dialog(); d.style.transform = ''; d.showModal();
+    });
     return b;
+  }
+  function followClose(close) {
+    var dlg = document.getElementById('closeDlg'), cancel = document.getElementById('clCancel'), seen = false, t0 = Date.now(), iv;
+    function stop() { clearInterval(iv); if (cancel) cancel.removeEventListener('click', stop); if (dlg) dlg.removeEventListener('cancel', stop); }
+    if (cancel) cancel.addEventListener('click', stop);
+    if (dlg) dlg.addEventListener('cancel', stop);   // Escape
+    iv = setInterval(function () {
+      if (dlg && dlg.open) { seen = true; return; }
+      if (!close.offsetParent) { stop(); location.assign('/'); return; }
+      // Nothing to save and nothing happened, or a save that never finished: stay put.
+      if ((!seen && Date.now() - t0 > 1500) || Date.now() - t0 > 120000) stop();
+    }, 150);
   }
   function add() {
     if (!document.getElementById('hubExitCss')) { var st = document.createElement('style'); st.id = 'hubExitCss'; st.textContent = '@media print { .hubexit { display: none !important; } }'; document.head.appendChild(st); }

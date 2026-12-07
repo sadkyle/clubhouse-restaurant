@@ -7,6 +7,7 @@ import { Paper, Frame, ChargeSheet } from './SheetEditor.jsx'
 import { normalize, blankSheet, charges, DEFAULT_SETTINGS } from './model.js'
 import { useFsSettings } from './settings.js'
 import { buildDocx, download, fileName } from './docx.js'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const STATUS = { draft: 'Draft', sent: 'Sent', paid: 'Paid' }
 const linkFor = token => `${window.location.origin}/invoice/${token}`
@@ -61,6 +62,11 @@ function NewInvoice({ st, onClose, onMade }) {
   )
 }
 
+registerResolver('invoice', {
+  save: e => saveInvoice(e.data.id, e.data.patch),
+  discard: async e => { if (e.before?.patch) await saveInvoice(e.data.id, e.before.patch) },
+})
+
 // Invoice editor: the same sheet, with actual counts, consumption and extra charges. The function sheet it came from stays as it was.
 export function InvoiceEditor({ go, id }) {
   const st = useFsSettings()
@@ -69,18 +75,32 @@ export function InvoiceEditor({ go, id }) {
   const [modal, setModal] = useState(null) // 'more' | 'send' | 'delete' | { charge }
   const [err, setErr] = useState('')
   const timer = useRef(null)
-  useEffect(() => { getInvoice(id).then(i => (i ? setInv({ ...i, data: normalize(i.data, st) }) : setErr('This invoice is gone.'))).catch(e => setErr(e.message)) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const pending = useRef(null)
+  const savedCopy = useRef(null)
+  const fields = x => ({ head: x.head, data: x.data, status: x.status, sent_at: x.sent_at })
+  const push = async () => {
+    const n = pending.current
+    if (!n) return
+    clearTimeout(timer.current); pending.current = null
+    try { await saveInvoice(id, fields(n)); savedCopy.current = n; setState('saved'); dropLeft(['invoice-' + id]) } catch (e) { setState(e.message); throw e }
+  }
+  useEffect(() => { getInvoice(id).then(i => { if (!i) return setErr('This invoice is gone.'); savedCopy.current = i; setInv({ ...i, data: normalize(i.data, st) }) }).catch(e => setErr(e.message)) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { clearTimeout(timer.current); push().catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useUnsaved('invoice-' + id, {
+    autosave: true,
+    dirty: () => !!pending.current,
+    save: push,
+    stash: () => pending.current && { id: 'invoice-' + id, kind: 'invoice', label: `Invoice: ${pending.current.head?.title || 'untitled'}`, data: { id, patch: fields(pending.current) }, before: savedCopy.current && { patch: fields(savedCopy.current) } },
+  })
   if (err) return <Frame go={() => go('/function-sheets/invoices')}><div className="formerr" style={{ margin: 24 }}>{err}</div></Frame>
   if (!inv) return <div className="shell" />
 
   const save = patch => {
     const next = { ...inv, ...patch }
     setInv(next); setState('saving')
+    pending.current = next
     clearTimeout(timer.current)
-    timer.current = setTimeout(async () => {
-      try { await saveInvoice(id, { head: next.head, data: next.data, status: next.status, sent_at: next.sent_at }); setState('saved') } catch (e) { setState(e.message) }
-    }, 600)
+    timer.current = setTimeout(() => { push().catch(() => {}) }, 600)
   }
   const setData = fn => save({ data: fn(inv.data) })
   const word = async () => {

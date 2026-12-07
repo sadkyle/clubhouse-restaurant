@@ -941,7 +941,7 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 @media (prefers-reduced-motion: reduce) { .trackstrip.anim { transition-duration: 1ms; } }
 
 /* Booking modal member search: larger names, tighter rows. */
-.wizard .results button { font-size: 22px; line-height: 1.15; padding: 6px 12px; gap: 10px; }
+.wizard .results button { font-size: 22px; line-height: 1.15; padding: 11px 12px; min-height: 48px; gap: 10px; }
 .wizard .results button b { font-size: inherit; }
 .wizard .results .numtag { font-size: 14px; padding: 3px 9px; }
 .wizard .results .usetyped, .wizard .results .nomatch { font-size: 16px; }
@@ -950,3 +950,30 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .choose2.seatpair { align-items: stretch; }
 .choose2.seatpair .btn.primary { flex: 3; }
 .choose2.seatpair .partialbtn { flex: 1; min-height: 72px; font-size: 14px; font-weight: 500; background: transparent; color: var(--muted); border-color: var(--border); padding: 0 12px; }
+
+/* Event start and end times: two small buttons with room between, each opening the time wheel. */
+.timepair { display: flex; gap: 20px; flex-wrap: wrap; }
+.timepair > label { flex: 0 0 auto; }
+.timefield { display: block; width: 128px; height: 44px; border: 1.5px solid var(--border); border-radius: 6px; background: #fff; font: inherit; font-size: 17px; color: var(--ink, var(--walnut)); cursor: pointer; text-align: center; }
+.timefield.empty { color: var(--muted); }
+.timesheet { display: flex; justify-content: center; }
+.timesheet .wheel { width: 100%; max-width: 340px; }
+
+/* Booked table text: party size a shade lighter than the time, so the two lines read apart. */
+.tmap .tlabel.party { fill: var(--t-ink); fill-opacity: .55; }
+
+/* Reservation details: everything a little larger; Edit and Done close it out. */
+.stack.rv { zoom: 1.12; }
+.rvacts .btn.big { flex: 1; max-width: 240px; }
+.rvfoot { display: flex; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.rvfoot .btn { flex: 1; min-height: 44px; }
+.rvfoot .btn.primary { flex: 1.6; }
+.statusacts { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.statusacts .btn { flex: 1; min-width: 120px; }
+
+/* Unsaved changes from last time */
+.leftlist { display: flex; flex-direction: column; gap: 10px; }
+.leftrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.leftwhat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.leftwhat b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leftwhat small { color: var(--muted); }

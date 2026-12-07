@@ -1,6 +1,20 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Sheet, Field, MultiPick } from '../ui.jsx'
 import { saveEvent, deleteEvent } from '../lib/club.js'
+import { TimeField } from '../Wheel.jsx'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
+import { fromMin, toMin } from '../lib/time.js'
+
+const check = f => {
+  if (!f.title.trim()) return 'Add an event name.'
+  if (!!f.start_time !== !!f.end_time) return 'Add both times, or neither for all day.'
+  if (f.start_time && f.end_time <= f.start_time) return 'The end time comes after the start.'
+  return ''
+}
+registerResolver('event-form', {
+  save: async e => { const m = check(e.data); if (m) throw new Error(`${e.data.title || 'Event'}: ${m}`); await saveEvent({ ...e.data, title: e.data.title.trim() }) },
+  discard: () => {},
+})
 
 // Create or edit a club calendar event. Basics up front, contact details one tap away.
 export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) {
@@ -10,6 +24,14 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
     ...(event || {}),
     start_time: (event?.start_time || '').slice(0, 5), end_time: (event?.end_time || '').slice(0, 5),
   }))
+  const [start] = useState(() => JSON.stringify(f))
+  const dirty = useMemo(() => JSON.stringify(f) !== start, [f, start])
+  const formId = 'event-' + (event?.id || 'new')
+  useUnsaved(formId, {
+    dirty: () => dirty,
+    save: () => save(true),
+    stash: () => ({ id: formId, kind: 'event-form', label: `Event: ${f.title.trim() || 'new event'}`, data: f }),
+  })
   const [more, setMore] = useState(editing && !!(event.contact || event.phone || event.email || event.sponsor || event.host))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -19,12 +41,11 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
     if (k === 'start_date' && n.end_date < v) n.end_date = v
     return n
   })
-  const save = async () => {
-    if (!f.title.trim()) return setErr('Add an event name.')
-    if (!!f.start_time !== !!f.end_time) return setErr('Add both times, or neither for all day.')
-    if (f.start_time && f.end_time <= f.start_time) return setErr('The end time comes after the start.')
+  const save = async strict => {
+    const m = check(f)
+    if (m) { setErr(m); if (strict) throw new Error(m); return }
     setBusy(true); setErr('')
-    try { onSaved(await saveEvent({ ...f, title: f.title.trim() })) } catch (e) { setErr(e.message); setBusy(false) }
+    try { const saved = await saveEvent({ ...f, title: f.title.trim() }); dropLeft([formId]); onSaved(saved) } catch (e) { setErr(e.message); setBusy(false); if (strict) throw e }
   }
   const del = async () => {
     setBusy(true)
@@ -37,11 +58,11 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
     </Sheet>
   )
   return (
-    <Sheet title={editing ? 'Edit event' : 'New event'} onClose={onClose}
+    <Sheet title={editing ? 'Edit event' : 'New event'} onClose={onClose} dirty={dirty} onSave={() => save()}
       footer={<>
         {editing && onDeleted && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => setAsk(true)}>Delete</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={busy} onClick={save}>{editing ? 'Save' : 'Create'}</button>
+        <button className="btn primary" disabled={busy} onClick={() => save()}>{editing ? 'Save' : 'Create'}</button>
       </>}>
       <div className="stack">
         <Field label="Event"><input className="in" value={f.title} onChange={e => set('title', e.target.value)} autoFocus={!editing} /></Field>
@@ -49,9 +70,9 @@ export function EventSheet({ event, rooms, date, onClose, onSaved, onDeleted }) 
           <Field label="Starts"><input className="in" type="date" value={f.start_date} onChange={e => e.target.value && set('start_date', e.target.value)} /></Field>
           <Field label="Ends"><input className="in" type="date" value={f.end_date} min={f.start_date} onChange={e => e.target.value && set('end_date', e.target.value)} /></Field>
         </div>
-        <div className="two">
-          <Field label="Start time"><input className="in" type="time" value={f.start_time} onChange={e => set('start_time', e.target.value)} /></Field>
-          <Field label="End time"><input className="in" type="time" value={f.end_time} onChange={e => set('end_time', e.target.value)} /></Field>
+        <div className="timepair">
+          <Field label="Start time"><TimeField label="Start time" value={f.start_time} onChange={v => set('start_time', v)} fallback="11:00" /></Field>
+          <Field label="End time"><TimeField label="End time" value={f.end_time} onChange={v => set('end_time', v)} fallback={f.start_time ? fromMin(Math.min(toMin(f.start_time) + 180, 1425)) : '14:00'} /></Field>
         </div>
         <Field label="Rooms"><MultiPick label="Rooms" value={f.rooms} options={rooms.map(r => ({ value: r.key, label: r.name }))} onChange={v => set('rooms', v)} none="No rooms" /></Field>
         <Field label="Guest count"><input className="in" value={f.guest_count} onChange={e => set('guest_count', e.target.value)} /></Field>

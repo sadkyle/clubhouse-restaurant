@@ -3,6 +3,7 @@ import { getEvent, sheetsFor, saveSheet, saveEvent, diningRooms, daysOf, createI
 import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { Sheet, Switch, ExitApp } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, newBlock, lineRange, money, charges, showRange, uid, num, FONTS, KINDS } from './model.js'
@@ -17,6 +18,18 @@ const ordinalDate = d => {
 const KIND_LABEL = { head: 'H', sub: 'C', item: 'D' }
 const KIND_NAME = { head: 'Heading', sub: 'Course', item: 'Dish' }
 const params = () => new URLSearchParams(window.location.search)
+
+// Unsaved sheet work left when the window closed.
+registerResolver('fsheet', {
+  save: async e => {
+    for (const [d, data] of Object.entries(e.data.sheets || {})) await saveSheet(e.data.eventId, d, data)
+    if (e.data.event) await saveEvent(e.data.event)
+  },
+  discard: async e => {
+    for (const [d, data] of Object.entries(e.before?.sheets || {})) if (data) await saveSheet(e.data.eventId, d, data)
+    if (e.before?.event) await saveEvent(e.before.event)
+  },
+})
 
 // One event, one sheet per day. The sheet is a fillable copy of T's Word layout.
 export function SheetEditor({ acc, go, eventId }) {
@@ -40,20 +53,48 @@ export function SheetEditor({ acc, go, eventId }) {
       if (!e) { setErr('This event is gone.'); return }
       setEv(e); setRooms(rs)
       setSheets(Object.fromEntries(ss.map(s => [s.day, s.data])))
+      savedCopy.current = { sheets: Object.fromEntries(ss.map(s => [s.day, s.data])), event: e }
       const days = daysOf(e)
       setDay(d => (days.includes(d) ? d : days[0]))
     }).catch(x => setErr(x.message))
     return () => { live = false }
   }, [eventId])
 
-  useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), [])
-  const later = (key, fn) => {
+  // Pending saves: key -> { fn, kind, day?, value }. Saved copies are what the cloud holds.
+  const pend = useRef(new Map())
+  const savedCopy = useRef({ sheets: {}, event: null })
+  const run = async key => {
+    const p = pend.current.get(key)
+    if (!p) return
+    clearTimeout(timers.current[key]); pend.current.delete(key)
+    try {
+      await p.fn()
+      if (p.kind === 'sheet') savedCopy.current.sheets[p.day] = p.value; else savedCopy.current.event = p.value
+      if (!pend.current.size) { setState('saved'); dropLeft(['fsheet-' + eventId]) }
+    } catch (e) { setState(e.message); throw e }
+  }
+  const flush = () => Promise.all([...pend.current.keys()].map(run))
+  // Leaving the editor (Back, another page) saves what's pending instead of dropping it.
+  useEffect(() => () => { Object.values(timers.current).forEach(clearTimeout); flush().catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const later = (key, fn, kind, value, d) => {
     clearTimeout(timers.current[key])
     setState('saving')
-    timers.current[key] = setTimeout(async () => {
-      try { await fn(); setState('saved') } catch (e) { setState(e.message) }
-    }, 700)
+    pend.current.set(key, { fn, kind, value, day: d })
+    timers.current[key] = setTimeout(() => { run(key).catch(() => {}) }, 700)
   }
+  useUnsaved('fsheet-' + eventId, {
+    autosave: true,
+    dirty: () => pend.current.size > 0,
+    save: flush,
+    stash: () => {
+      const sheetsNow = {}, before = { sheets: {}, event: null }
+      let evNow = null
+      for (const p of pend.current.values()) {
+        if (p.kind === 'sheet') { sheetsNow[p.day] = p.value; before.sheets[p.day] = savedCopy.current.sheets[p.day] ?? null } else { evNow = p.value; before.event = savedCopy.current.event }
+      }
+      return { id: 'fsheet-' + eventId, kind: 'fsheet', label: `Function sheet: ${(evNow || savedCopy.current.event)?.title || 'event'}`, data: { eventId, sheets: sheetsNow, event: evNow }, before }
+    },
+  })
 
   if (err) return <Frame go={go}><div className="formerr" style={{ margin: 24 }}>{err}</div></Frame>
   if (!ev) return <Frame go={go} />
@@ -67,12 +108,12 @@ export function SheetEditor({ acc, go, eventId }) {
     norm.current[day] = { src: next, st, data: next }
     setSheets(s => ({ ...s, [day]: next }))
     const d = day
-    later('sheet-' + d, () => saveSheet(ev.id, d, next))
+    later('sheet-' + d, () => saveSheet(ev.id, d, next), 'sheet', next, d)
   }
   const setEvField = (k, v) => {
     const next = { ...ev, [k]: v }
     setEv(next)
-    later('event', () => saveEvent(next))
+    later('event', () => saveEvent(next), 'event', next)
   }
   const pickDay = d => { setDay(d); window.history.replaceState(null, '', `?day=${d}`) }
   const close = () => { setModal(null); window.history.replaceState(null, '', `?day=${day}`) }

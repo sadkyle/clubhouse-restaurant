@@ -98,7 +98,7 @@ function Table({ t, types, s, hl, onClick, room, numbers }) {
 
 // Party size over time, sized as large as fits inside the table outline at its rotation.
 // The text stays upright on screen, so its box is checked against the rotated table shape.
-const GLYPH_H = 0.76, LINE_GAP = 0.1, TIME_RATIO = 0.74
+const GLYPH_H = 0.76, LINE_GAP = 0.34, TIME_RATIO = 0.74
 const P_CHAR = 0.64, T_CHAR = 0.56
 export function fitBooked(pTxt, tTxt, T, rotDeg) {
   const th = (rotDeg * Math.PI) / 180, c = Math.abs(Math.cos(th)), s = Math.abs(Math.sin(th))

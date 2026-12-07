@@ -20,6 +20,7 @@ const TYPES = [
   { value: 'unaffiliated', label: 'No account' },
 ]
 import { lastFirst } from './lib/names.js'
+import { useUnsaved } from './lib/unsaved.js'
 export { lastFirst }
 const uniq = list => [...new Map(list.filter(Boolean).map(p => [p.id, p])).values()]
 
@@ -135,6 +136,17 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
   const issues = bookingIssues({ kind: initial.kind || 'reservation', date, time, party, room, tables, people: ppl, excludeId: initial.id }, day, ctx)
   const { needsPin, approve, sheet } = useApproval(ctx, issues)
   const slotList = [...new Set([...slots(date, meal, settings), ...(time ? [time] : [])])].sort()
+  const [start] = useState(() => JSON.stringify([initial.account_id || null, initial.name || '', initial.party_size || 2, initial.service_date || ctx.date, initial.time?.slice(0, 5) || '', `${initial.room || ''}|${(initial.tables || []).join('+')}`, initial.notes || '', initial.status || 'reserved']))
+  const dirty = JSON.stringify([lead?.id || null, name, party, date, time, spot, notes, status]) !== start
+  const editId = 'res-edit-' + (initial.id || 'new')
+  useUnsaved(editId, {
+    dirty: () => dirty,
+    save: () => {},
+    stash: () => ({
+      id: editId, kind: 'res-edit', label: `${isNew ? 'New reservation' : 'Edit'}: ${lead ? lastFirst(fullName(lead)) : name.trim() || 'no name yet'} · ${party}${time ? ` at ${fmtTime(time)}` : ''}`,
+      data: { ...initial, account_id: lead?.id || null, name: lead ? fullName(lead) : name, party_size: party, service_date: date, time, room: room || null, tables, notes, status },
+    }),
+  })
 
   async function save(approvedBy) {
     const nm = lead ? fullName(lead) : name.trim()
@@ -155,7 +167,7 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
   }
 
   return (
-    <Sheet title={isNew ? 'New reservation' : 'Edit reservation'} sub={`${fmtDate(date)} · ${meal === 'lunch' ? 'Lunch' : 'Dinner'}`} onClose={onClose}
+    <Sheet title={isNew ? 'New reservation' : 'Edit reservation'} sub={`${fmtDate(date)} · ${meal === 'lunch' ? 'Lunch' : 'Dinner'}`} onClose={onClose} dirty={dirty} onSave={() => approve(save)}
       footer={<>
         {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
         <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
@@ -195,6 +207,7 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
         <Field label="Notes and special requests"><textarea className="in" rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
         {!isNew && <Field label="Status"><Opts value={status} onChange={setStatus} options={STATUS_FLOW.map(s => ({ value: s, label: STATUS_LABEL[s] }))} /></Field>}
         <Issues list={issues} />
+        {!isNew && <ResStatusActions r={initial} act={act} onDone={onClose} />}
         {isNew && (onWalkin || onBlockTable) && <div className="row" style={{ justifyContent: 'center', gap: 18 }}>
           {onWalkin && <button className="linkbtn" onClick={onWalkin}>Seat a walk-in here instead</button>}
           {onBlockTable && <button className="linkbtn" onClick={onBlockTable}>Mark this table unavailable instead</button>}
@@ -202,6 +215,34 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
       </div>
       {sheet}
     </Sheet>
+  )
+}
+
+// Status actions that live inside Edit: unseat, no show, cancel (with a confirm).
+function ResStatusActions({ r, act, onDone }) {
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const st = r.status
+  const sat = st === 'seated' || st === 'partial'
+  const open = st === 'reserved' || st === 'waitlist'
+  const run = async fn => { setBusy(true); setErr(''); try { await fn(); onDone() } catch (e) { setErr(e.message); setBusy(false) } }
+  const unseat = () => run(async () => {
+    await act.saveReservation({ id: r.id, status: r.kind === 'waitlist' ? 'waitlist' : 'reserved', arrived: 0, seated_at: null })
+    for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: null })
+  })
+  if (!sat && !open) return null
+  return (
+    <div className="statusacts">
+      {sat && <button className="btn" disabled={busy} onClick={unseat}>Unseat</button>}
+      {open && <button className="btn" disabled={busy} onClick={() => run(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
+      {open && <button className="btn danger" disabled={busy} onClick={() => setAsk(true)}>Cancel reservation</button>}
+      {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
+      {ask && (
+        <Sheet title="Cancel this reservation?" sub={`${lastFirst(r.name)} · ${fmtTime(r.time)}`} onClose={() => setAsk(false)}
+          footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setAsk(false)}>Keep it</button><button className="btn big danger" style={{ flex: 1 }} disabled={busy} onClick={() => run(() => act.setStatus(r.id, 'cancelled'))}>Cancel reservation</button></>} />
+      )}
+    </div>
   )
 }
 

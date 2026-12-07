@@ -23,7 +23,7 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   const todays = ppl.flatMap(p => [dayFlag(p.birthday, date) === 'today' && `${p.first_name}'s birthday`, dayFlag(p.anniversary, date) === 'today' && `${fullName(p)}'s anniversary`]).filter(Boolean)
   const [celebrate, setCelebrate] = useState(() => todays.length > 0 && !seen.has(r.id))
   const [confirm, setConfirm] = useState(startSeat === 'partial' ? 'partial' : startSeat ? 'seated' : null)     // 'seated' | 'partial'
-  const [askCancel, setAskCancel] = useState(false)
+  const [chooser, setChooser] = useState(null)   // 'arrive' | 'seat'
   const [pickSrv, setPickSrv] = useState(false)
   const [profile, setProfile] = useState(null)
   const [family, setFamily] = useState([])
@@ -68,10 +68,6 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
   )
   if (confirm) return <SeatConfirm inline={inline} r={r} mode={confirm} ctx={ctx} act={act} srv={srv} onBack={() => (startSeat ? onClose() : setConfirm(null))} onEdit={() => onEdit(r)} onDone={onClose} />
 
-  const unseat = () => go(async () => {
-    await act.saveReservation({ id: r.id, status: r.kind === 'waitlist' ? 'waitlist' : 'reserved', arrived: 0, seated_at: null })
-    for (const t of tableRefs(r)) if (t.room) await act.setTable(r.service_date, r.meal, t.room, t.id, { status: null })
-  })
   const arrive = patch => act.saveReservation({ id: r.id, ...patch }).catch(e => setErr(e.message))
   const areas = settings.waitingAreas?.length ? settings.waitingAreas : WAITING_AREAS
   const waiting = ['reserved', 'waitlist'].includes(st)
@@ -131,12 +127,8 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
         {end && <div className="note" style={{ textAlign: 'center' }}>Out {fmtTime(fromMin(end))}</div>}
         {((personal && (r.phone || r.email)) || r.approved_by) && <div className="note">{[personal && r.phone && <a key="p" href={`tel:${r.phone}`}>{r.phone}</a>, personal && r.email, r.approved_by && `Approved: ${r.approved_by}`].filter(Boolean).map((x, i) => <Fragment key={i}>{i ? ' · ' : ''}{x}</Fragment>)}</div>}
 
-        {waiting && (
+        {waiting && r.arrival && (
           <div className="arrival">
-            {!r.arrival ? <>
-              <button className="btn sm" onClick={() => arrive({ arrival: 'arrived', arrived: r.party_size })}>Arrived</button>
-              <button className="btn sm" disabled={r.party_size < 2} onClick={() => arrive({ arrival: 'partial', arrived: half(r.party_size) })}>Partially arrived</button>
-            </> : <>
               <span className="arrtag big">{r.arrival === 'partial' ? 'Partially arrived' : 'Arrived'}</span>
               {r.arrival === 'partial' && <Stepper value={r.arrived || half(r.party_size)} min={1} max={r.party_size - 1} onChange={v => arrive({ arrived: v })} />}
               <select className="in waitsel" value={r.waiting_at || ''} onChange={e => arrive({ waiting_at: e.target.value })} aria-label="Waiting at">
@@ -144,30 +136,27 @@ export function ReservationSheet({ r, ctx, act, onClose, onEdit, startSeat, inli
                 {areas.map(a => <option key={a} value={a}>{a}</option>)}
               </select>
               <button className="linkbtn" onClick={() => arrive({ arrival: '', arrived: 0, waiting_at: '' })}>Clear</button>
-            </>}
           </div>
         )}
         {seatable && <div className="rvacts">
-          <button className="btn big partial" onClick={() => setConfirm('partial')} disabled={r.party_size < 2}>Partially seat</button>
-          <button className="btn big primary" onClick={() => setConfirm('seated')}>{st === 'partial' ? 'Seat the rest' : 'Seat'}</button>
+          {waiting && !r.arrival && <button className="btn big" onClick={() => setChooser('arrive')}>Arrived</button>}
+          {st === 'partial'
+            ? <button className="btn big primary" onClick={() => setConfirm('seated')}>Seat the rest</button>
+            : <button className="btn big primary" onClick={() => setChooser('seat')}>Seat</button>}
         </div>}
         {(seated || st === 'partial') && <div className="rvacts">
           <button className="btn big finish" disabled={busy} onClick={finish}>Finished</button>
         </div>}
         {done && <div className="rvacts"><button className="btn big" disabled={busy} onClick={() => go(() => act.setStatus(r.id, r.kind === 'waitlist' ? 'waitlist' : 'reserved', { finished_at: null }))}>Restore reservation</button></div>}
-        <div className="rvsmall">
-          {can(role, 'book') && <button className="btn sm" onClick={() => onEdit(r)}>Edit</button>}
-          {(seated || st === 'partial') && <button className="btn sm" disabled={busy} onClick={unseat}>Unseat</button>}
-          {!done && !seated && st !== 'partial' && can(role, 'book') && <button className="btn sm danger" onClick={() => setAskCancel(true)}>Cancel</button>}
-          {!done && !seated && st !== 'partial' && <button className="btn sm" disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'no_show'))}>No show</button>}
+        <div className="rvfoot">
+          {can(role, 'book') && <button className="btn" onClick={() => onEdit(r)}>Edit</button>}
+          <button className="btn primary" onClick={onClose}>Done</button>
         </div>
         {err && <div className="err">{err}</div>}
       </div>
+      {chooser === 'arrive' && <ArriveChooser r={r} ctx={ctx} act={act} onClose={() => setChooser(null)} />}
+      {chooser === 'seat' && <SeatChooser r={r} ctx={ctx} act={act} onClose={() => setChooser(null)} onFull={() => { setChooser(null); setConfirm('seated') }} />}
       {profile && <ProfileSheet person={profile} ctx={ctx} onClose={() => setProfile(null)} onChanged={() => { ctx.reload?.(); if (lead?.id) loadFamily(lead).then(setFamily).catch(() => {}) }} />}
-      {askCancel && (
-        <Sheet title="Cancel this reservation?" sub={`${lastFirst(r.name)} · ${fmtTime(r.time)}`} onClose={() => setAskCancel(false)}
-          footer={<><button className="btn big" style={{ flex: 1 }} onClick={() => setAskCancel(false)}>Keep it</button><button className="btn big danger" style={{ flex: 1 }} disabled={busy} onClick={() => go(() => act.setStatus(r.id, 'cancelled'))}>Cancel reservation</button></>} />
-      )}
     </Sheet>
   )
 }
@@ -373,9 +362,9 @@ export function ArriveChooser({ r, ctx, act, onClose }) {
         {step === 'count' && <button className="btn big primary" style={{ flex: 2 }} onClick={() => { setGot({ arrival: 'partial', arrived: count }); setStep('where') }}>Done</button>}
         {step === 'where' && <button className="btn big" style={{ flex: 1 }} onClick={() => save('')}>Skip</button>}
       </>}>
-      {step === 'pick' && <div className="choose2">
-        <button className="btn big primary" onClick={() => { setGot({ arrival: 'arrived', arrived: r.party_size }); setStep('where') }}>Whole party</button>
-        <button className="btn big" disabled={r.party_size < 2} onClick={() => setStep('count')}>Part of party</button>
+      {step === 'pick' && <div className="choose2 seatpair">
+        <button className="btn big primary" onClick={() => { setGot({ arrival: 'arrived', arrived: r.party_size }); setStep('where') }}>Arrived</button>
+        <button className="btn partialbtn" disabled={r.party_size < 2} onClick={() => setStep('count')}>Partially arrived</button>
       </div>}
       {step === 'count' && <div className="choosecount"><Stepper value={count} min={1} max={r.party_size - 1} onChange={setCount} /><span>of {r.party_size}</span></div>}
       {step === 'where' && <div className="choosegrid">{areas.map(a => <button key={a} className="btn big" onClick={() => save(a)}>{a}</button>)}</div>}

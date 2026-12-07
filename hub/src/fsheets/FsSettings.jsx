@@ -3,6 +3,16 @@ import { saveSettings, listPlaces, addPlace, removePlace } from '../lib/club.js'
 import { Field, ExitApp } from '../ui.jsx'
 import { FONTS, num, money } from './model.js'
 import { useFsSettings, setFsSettings } from './settings.js'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
+
+const toData = x => {
+  const { loaded, ...rest } = x // eslint-disable-line no-unused-vars
+  return { ...rest, house: (num(x.house) || 0) / 100, foodTax: (num(x.foodTax) || 0) / 100, bevTax: (num(x.bevTax) || 0) / 100 }
+}
+registerResolver('fs-settings', {
+  save: async e => { await saveSettings(e.data); setFsSettings(e.data) },
+  discard: async e => { if (e.before) { await saveSettings(e.before); setFsSettings(e.before) } },
+})
 
 const pct = v => String(Math.round((Number(v) || 0) * 10000) / 100)
 
@@ -16,21 +26,33 @@ export function FsSettings({ go }) {
   const [state, setState] = useState('')
   const timer = useRef(null)
   useEffect(() => { if (st.loaded) setF(x => x || { ...st, house: pct(st.house), foodTax: pct(st.foodTax), bevTax: pct(st.bevTax), presets: st.presets || [] }) }, [st])
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const pending = useRef(null)
+  const savedCopy = useRef(null)
+  useEffect(() => { if (st.loaded && !savedCopy.current) { const { loaded, ...rest } = st; savedCopy.current = rest } }, [st]) // eslint-disable-line no-unused-vars
+  const push = async () => {
+    const x = pending.current
+    if (!x) return
+    clearTimeout(timer.current); pending.current = null
+    const data = toData(x)
+    try { await saveSettings(data); setFsSettings(data); savedCopy.current = data; setState('Saved'); dropLeft(['fs-settings']) } catch (e) { setState(e.message); throw e }
+  }
+  useEffect(() => () => { clearTimeout(timer.current); push().catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useUnsaved('fs-settings', {
+    autosave: true,
+    dirty: () => !!pending.current,
+    save: push,
+    stash: () => pending.current && { id: 'fs-settings', kind: 'fs-settings', label: 'Function Sheets settings', data: toData(pending.current), before: savedCopy.current },
+  })
   const loadPlaces = () => listPlaces().then(setPlaces).catch(() => {})
   useEffect(() => { loadPlaces() }, [])
   if (!f) return <div className="shell" />
   // Changes save on their own after a short pause.
-  const save = async x => {
-    const { loaded, ...rest } = x
-    const data = { ...rest, house: (num(x.house) || 0) / 100, foodTax: (num(x.foodTax) || 0) / 100, bevTax: (num(x.bevTax) || 0) / 100 }
-    try { await saveSettings(data); setFsSettings(data); setState('Saved') } catch (e) { setState(e.message) }
-  }
   const set = (k, v) => {
     const next = { ...f, [k]: v }
     setF(next); setState('Saving…')
+    pending.current = next
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => save(next), 600)
+    timer.current = setTimeout(() => { push().catch(() => {}) }, 600)
   }
   const place = async () => {
     if (!newPlace.trim()) return

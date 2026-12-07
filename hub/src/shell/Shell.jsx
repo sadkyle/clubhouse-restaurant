@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { LeftChanges } from '../LeftChanges.jsx'
 import { useAccess, visibleTools, canUse, signOut, TOOLS } from '../lib/access.js'
-import { shell } from '../lib/supabase.js'
+import { shell, sb } from '../lib/supabase.js'
 import { useLocal, Sheet, Field } from '../ui.jsx'
 import { SignIn, SetPassword } from './SignIn.jsx'
 import { SettingsPage } from './Settings.jsx'
@@ -26,10 +27,29 @@ const nextPath = () => {
   return n.startsWith('/') && !n.startsWith('//') ? n : '/'
 }
 const leave = (to, replace) => { if (/^https?:/.test(to) || to.startsWith('/floorplans') || to.startsWith('/reservations')) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
+// Inventory and Wine Menu live on their own addresses: hand them this login so they open signed in.
+// The tokens ride in the # part, which never reaches a server, and each app clears it at once.
+const openTool = async to => {
+  if (/^https:\/\/applebrook-(inventory|winemenu)\.vercel\.app\//.test(to)) {
+    try {
+      const { data } = await sb.auth.getSession()
+      const s = data?.session
+      if (s?.access_token && s?.refresh_token) return window.location.assign(`${to}#hub_at=${encodeURIComponent(s.access_token)}&hub_rt=${encodeURIComponent(s.refresh_token)}`)
+    } catch { /* fall through without a login */ }
+  }
+  leave(to)
+}
 
 export default function Shell() {
-  const path = usePath()
   const acc = useAccess()
+  return <>
+    <Routes acc={acc} />
+    {acc.session && !acc.loading && <LeftChanges />}
+  </>
+}
+
+function Routes({ acc }) {
+  const path = usePath()
   const inv = path.match(/^\/invoice\/([0-9a-f]{24,64})$/)
   if (inv) return <PublicInvoice token={inv[1]} />
   if (path === '/set-password') return <SetPassword onDone={() => { acc.reload(); go('/') }} />
@@ -124,7 +144,7 @@ function Tiles({ list, onOrder }) {
     const s = st.current
     st.current = null
     if (!s) return
-    if (!s.moved) { const t = list.find(x => x.key === s.key); if (t) leave(t.path); return }
+    if (!s.moved) { const t = list.find(x => x.key === s.key); if (t) openTool(t.path); return }
     // Drop on the tile whose center is nearest the pointer.
     let best = null, bd = Infinity
     for (const t of list) {
@@ -146,7 +166,7 @@ function Tiles({ list, onOrder }) {
         <button key={t.key} ref={el => { refs.current[t.key] = el }} className={'tile t-' + t.key + (drag?.key === t.key ? ' lifted' : '')}
           style={drag?.key === t.key ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
           onPointerDown={e => down(e, t.key)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDrag(null) }}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leave(t.path) } }}>
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTool(t.path) } }}>
           <span className="tileicon" style={{ '--tool': `var(--tool-${t.key})` }}><ToolIcon k={t.key} /></span>
           <span className="tilename">{t.name}</span>
         </button>

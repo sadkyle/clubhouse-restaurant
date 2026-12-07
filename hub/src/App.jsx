@@ -8,6 +8,7 @@ import { useLocal, Sheet, checkManagerPin, ExitApp } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { RoomTrack } from './Track.jsx'
+import { LeftChanges } from './LeftChanges.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
 import { BookingModal, Calendar } from './BookingModal.jsx'
 import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner, ArriveChooser, SeatChooser } from './Sheets.jsx'
@@ -308,6 +309,10 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
 
       {sheet?.kind === 'tonight' && <TonightSheet ctx={ctx} act={act} onClose={close} />}
       {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: { room: room?.key } } : { kind: k })} />}
+      <LeftChanges handlers={{
+        booking: { saveLabel: 'Finish', save: e => { const p = e.data.preset; if (p.date && p.date !== date) setDate(p.date); open(e.data.mode === 'reservation' ? { kind: 'newres', preset: p } : { kind: e.data.mode, preset: p }) } },
+        'res-edit': { saveLabel: 'Finish', save: e => { if (e.data.service_date && e.data.service_date !== date) setDate(e.data.service_date); open({ kind: 'form', initial: e.data }) } },
+      }} />
       {sheet?.kind === 'wizard' && <BookingModal mode="reservation" dateFirst preset={{ room: room?.key, date }} ctx={ctx} act={act} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }} />}
       {sheet?.kind === 'form' && <ResForm ctx={ctx} act={act} initial={sheet.initial} onClose={close} onSaved={r => { close(); if (r.service_date !== date) setDate(r.service_date) }}
         onBlockTable={sheet.fromTable ? async () => { await act.setTable(date, meal, sheet.fromTable.room, sheet.fromTable.table, { status: 'blocked' }); close() } : undefined}

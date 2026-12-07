@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime } from '../lib/club.js'
 import { canUse, canEdit } from '../lib/access.js'
-import { today, parseYmd, ymd, addDays, fmtDate, fmtTime } from '../lib/time.js'
+import { today, parseYmd, ymd, addDays, fmtDate, fmtTime, fromMin, toMin } from '../lib/time.js'
 import { EventSheet } from './EventSheet.jsx'
 import { ExitApp, Sheet, Field } from '../ui.jsx'
+import { TimeField } from '../Wheel.jsx'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -133,23 +135,34 @@ export function CalendarPage({ acc, go }) {
   )
 }
 
+registerResolver('floor-times', {
+  save: e => saveFloorTime(e.data.id, e.data.a, e.data.b),
+  discard: () => {},
+})
+
 // Times for a floor plan event from T's Tables. Reservations closes its rooms only between them.
 function FloorTimes({ ev, cur, onClose, onSaved }) {
   const [a, setA] = useState((cur?.start_time || '').slice(0, 5))
   const [b, setB] = useState((cur?.end_time || '').slice(0, 5))
   const [err, setErr] = useState('')
+  const dirty = a !== (cur?.start_time || '').slice(0, 5) || b !== (cur?.end_time || '').slice(0, 5)
   const save = async () => {
-    if (!!a !== !!b) return setErr('Add both times, or neither for all day.')
-    if (a && b <= a) return setErr('The end time comes after the start.')
-    try { await saveFloorTime(ev.id, a, b); onSaved() } catch (e) { setErr(e.message) }
+    if (!!a !== !!b) { setErr('Add both times, or neither for all day.'); throw new Error('Add both times, or neither for all day.') }
+    if (a && b <= a) { setErr('The end time comes after the start.'); throw new Error('The end time comes after the start.') }
+    try { await saveFloorTime(ev.id, a, b); dropLeft(['ftimes-' + ev.id]); onSaved() } catch (e) { setErr(e.message); throw e }
   }
+  useUnsaved('ftimes-' + ev.id, {
+    dirty: () => dirty,
+    save,
+    stash: () => ({ id: 'ftimes-' + ev.id, kind: 'floor-times', label: `Times: ${ev.name}`, data: { id: ev.id, a, b } }),
+  })
   return (
-    <Sheet title={ev.name} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
+    <Sheet title={ev.name} onClose={onClose} dirty={dirty} onSave={() => save().catch(() => {})}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => save().catch(() => {})}>Save</button></>}>
       <div className="stack">
-        <div className="two">
-          <Field label="Start time"><input className="in" type="time" value={a} onChange={e => setA(e.target.value)} autoFocus /></Field>
-          <Field label="End time"><input className="in" type="time" value={b} onChange={e => setB(e.target.value)} /></Field>
+        <div className="timepair">
+          <Field label="Start time"><TimeField label="Start time" value={a} onChange={setA} fallback="11:00" /></Field>
+          <Field label="End time"><TimeField label="End time" value={b} onChange={setB} fallback={a ? fromMin(Math.min(toMin(a) + 180, 1425)) : '14:00'} /></Field>
         </div>
         {(a || b) && <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={() => { setA(''); setB('') }}>All day</button>}
         {err && <div className="formerr">{err}</div>}

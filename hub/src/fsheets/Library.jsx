@@ -3,6 +3,7 @@ import { listPackages, savePackage, removePackage } from '../lib/club.js'
 import { hasPerm } from '../lib/access.js'
 import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { num } from './model.js'
+import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const PICKS = [['all', 'All included'], ['opt', 'Optional'], ['1', 'Pick 1'], ['2', 'Pick 2'], ['3', 'Pick 3'], ['4', 'Pick 4'], ['5', 'Pick 5'], ['6', 'Pick 6']]
 const pickKey = c => (c.pick != null ? String(c.pick) : c.optional ? 'opt' : 'all')
@@ -46,6 +47,16 @@ export function Library({ acc, go }) {
   )
 }
 
+const n = v => (v === '' || v == null ? null : num(v))
+const cleanPkg = p => ({
+  ...p, name: p.name.trim(), price: n(p.price), addl: n(p.addl), extra_price: n(p.extra_price), min_guests: n(p.min_guests),
+  courses: p.courses.map(c => ({ ...c, items: c.items.filter(it => it.name.trim()).map(it => ({ ...it, supp: n(it.supp), price: n(it.price) })) })),
+})
+registerResolver('package', {
+  save: e => { if (!e.data.name.trim()) throw new Error('The package needs a name.'); return savePackage(cleanPkg(e.data)) },
+  discard: () => {},
+})
+
 function PackageSheet({ pkg, can, onClose, onSaved }) {
   const [p, setP] = useState(() => JSON.parse(JSON.stringify(pkg)))
   const [busy, setBusy] = useState(false)
@@ -54,16 +65,15 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
   const set = (k, v) => setP(x => ({ ...x, [k]: v }))
   const setCourse = (ci, patch) => set('courses', p.courses.map((c, i) => (i === ci ? { ...c, ...patch } : c)))
   const setItem = (ci, ii, patch) => setCourse(ci, { items: p.courses[ci].items.map((it, i) => (i === ii ? { ...it, ...patch } : it)) })
-  const n = v => (v === '' || v == null ? null : num(v))
+  const [start] = useState(() => JSON.stringify(pkg))
+  const dirty = can && JSON.stringify(p) !== start
+  const pid = 'package-' + (pkg.id || 'new')
   const save = async () => {
-    if (!p.name.trim()) return setErr('Add a name.')
+    if (!p.name.trim()) { setErr('Add a name.'); throw new Error('Add a name.') }
     setBusy(true); setErr('')
-    const clean = {
-      ...p, name: p.name.trim(), price: n(p.price), addl: n(p.addl), extra_price: n(p.extra_price), min_guests: n(p.min_guests),
-      courses: p.courses.map(c => ({ ...c, items: c.items.filter(it => it.name.trim()).map(it => ({ ...it, supp: n(it.supp), price: n(it.price) })) })),
-    }
-    try { await savePackage(clean); onSaved() } catch (e) { setErr(e.message); setBusy(false) }
+    try { await savePackage(cleanPkg(p)); dropLeft([pid]); onSaved() } catch (e) { setErr(e.message); setBusy(false); throw e }
   }
+  useUnsaved(pid, { dirty: () => dirty, save, stash: () => ({ id: pid, kind: 'package', label: `Package: ${p.name.trim() || 'new package'}`, data: p }) })
   const del = async () => { setBusy(true); try { await removePackage(p.id); onSaved() } catch (e) { setErr(e.message); setBusy(false) } }
 
   if (ask) return (
@@ -86,11 +96,11 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
   )
   const bev = p.kind === 'bev'
   return (
-    <Sheet title={pkg.id ? pkg.name : 'New package'} onClose={onClose} wide
+    <Sheet title={pkg.id ? pkg.name : 'New package'} onClose={onClose} wide dirty={dirty} onSave={() => save().catch(() => {})}
       footer={<>
         {pkg.id && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => setAsk(true)}>Remove</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={busy} onClick={save}>Save</button>
+        <button className="btn primary" disabled={busy} onClick={() => save().catch(() => {})}>Save</button>
       </>}>
       <div className="stack">
         <div className="two">

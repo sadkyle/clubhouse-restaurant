@@ -1,5 +1,7 @@
 import { shell } from './lib/supabase.js'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { anyDirty, saveAll, leave } from './lib/unsaved.js'
 
 // Drag a modal by its header (desktop and tablet widths). Buttons and fields in the header still work.
 export function useDragBox() {
@@ -24,29 +26,40 @@ export function useDragBox() {
   }
 }
 
-export function Sheet({ title, sub, onClose, children, footer, wide, inline }) {
+// Escape closes only the top sheet.
+const openSheets = []
+if (typeof window !== 'undefined') window.addEventListener('keydown', e => { if (e.key === 'Escape' && openSheets.length) openSheets[openSheets.length - 1].current() })
+
+// dirty + onSave: closing with the X, a tap outside or Escape asks Save / Discard / Keep editing first.
+export function Sheet({ title, sub, onClose, children, footer, wide, inline, dirty, onSave }) {
   const drag = useDragBox()
+  const [asking, setAsking] = useState(false)
+  const tryClose = () => (dirty && onSave ? setAsking(true) : onClose())
+  const latest = useRef(tryClose)
+  latest.current = tryClose
   useEffect(() => {
     if (inline) return
-    const k = e => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [onClose, inline])
+    openSheets.push(latest)
+    return () => { const i = openSheets.lastIndexOf(latest); if (i >= 0) openSheets.splice(i, 1) }
+  }, [inline])
   const inner = (
     <>
       <div className={'sheethd' + (title ? '' : ' bare')} {...(inline ? {} : drag.handle)}>
         {title && <div><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>}
-        <button className="x" onClick={onClose} aria-label="Close">×</button>
+        <button className="x" onClick={tryClose} aria-label="Close">×</button>
       </div>
       <div className="sheetbody">{children}</div>
       {footer && <div className="sheetft">{footer}</div>}
+      {asking && <SaveAsk onSave={async () => { setAsking(false); await onSave() }} onDiscard={() => { setAsking(false); onClose() }} onCancel={() => setAsking(false)} />}
     </>
   )
   if (inline) return <div className="panelsheet" role="region" aria-label={title || 'Reservation'}>{inner}</div>
-  return (
-    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+  // Drawn at page level so a header or panel it was opened from never restyles it.
+  return createPortal(
+    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) tryClose() }}>
       <div className={'sheet' + (wide ? ' wide' : '')} role="dialog" aria-label={title} style={drag.box}>{inner}</div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
@@ -130,15 +143,35 @@ export function PinSheet({ settings, reason, onOk, onClose, title = 'Manager PIN
 
 // Exit this app: the same top-left button in every hub app. Confirms, then goes back to the hub home.
 export function ExitApp({ className = 'hbtn' }) {
-  const [ask, setAsk] = useState(false)
+  const [ask, setAsk] = useState(null)   // 'plain' | 'unsaved'
+  const [err, setErr] = useState('')
+  const save = async () => {
+    setErr('')
+    try { await saveAll(); leave('/') } catch (e) { setErr(e.message || 'Could not save.') }
+  }
   return (
     <>
-      <button type="button" className={className + ' exitapp'} onClick={() => setAsk(true)}>Exit</button>
-      {ask && (
-        <Sheet title="Exit this app?" onClose={() => setAsk(false)}
-          footer={<><button className="btn" onClick={() => setAsk(false)}>Cancel</button><button className="btn primary" onClick={() => window.location.assign('/')}>Exit</button></>} />
+      <button type="button" className={className + ' exitapp'} onClick={() => setAsk(anyDirty() ? 'unsaved' : 'plain')}>Exit</button>
+      {ask === 'plain' && (
+        <Sheet title="Exit this app?" onClose={() => setAsk(null)}
+          footer={<><button className="btn" onClick={() => setAsk(null)}>Cancel</button><button className="btn primary" onClick={() => leave('/')}>Exit</button></>} />
       )}
+      {ask === 'unsaved' && <SaveAsk title="Save changes before you exit?" err={err} onSave={save} onDiscard={() => leave('/')} onCancel={() => { setAsk(null); setErr('') }} />}
     </>
+  )
+}
+
+// Save / Discard / Cancel for unsaved work.
+export function SaveAsk({ title = 'Save your changes?', err, onSave, onDiscard, onCancel }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Sheet title={title} onClose={onCancel}
+      footer={<>
+        {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
+        <button className="btn" onClick={onCancel}>Cancel</button>
+        <button className="btn" onClick={onDiscard}>Discard</button>
+        <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { await onSave() } finally { setBusy(false) } }}>Save</button>
+      </>} />
   )
 }
 
