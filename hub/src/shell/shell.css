@@ -258,3 +258,17 @@ button.dcardhd { cursor: pointer; }
 .dmark { margin-left: 6px; vertical-align: 2px; }
 .dline .dnum, .dline .dtime { flex: none; }
 .dline .dmute { flex: 0 1 auto; max-width: 35%; }
+
+/* Staff (7shifts) */
+.dnext { padding: 0 14px 10px; margin-top: -4px; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sfilter { display: flex; flex-wrap: wrap; gap: 6px; }
+.schip { font: inherit; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--parch); color: var(--ink); cursor: pointer; }
+.schip.on { background: var(--rust); border-color: var(--rust); color: #fff; }
+.ssec h3 { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ssec h3 i { font-style: normal; font-size: 12px; background: color-mix(in srgb, var(--rust) 14%, transparent); color: var(--rust); border-radius: 9px; padding: 0 7px; letter-spacing: 0; }
+.srow { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; min-width: 0; }
+.srow .stime { flex: none; width: 118px; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; font-size: 14px; }
+.srow .sname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .srole { flex: none; color: var(--muted); font-size: 13px; }
+.srow .sdbl { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6E4A0C; background: #F3E2B8; border-radius: 6px; padding: 1px 6px; }
+.srow.open .sname { color: var(--muted); font-style: italic; }

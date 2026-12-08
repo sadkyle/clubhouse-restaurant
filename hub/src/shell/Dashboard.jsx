@@ -3,6 +3,7 @@ import { sb } from '../lib/supabase.js'
 import { club, listEvents, floorEvents, floorTimes, diningRooms } from '../lib/club.js'
 import { fmtTime } from '../lib/time.js'
 import { lastFirst } from '../lib/names.js'
+import { StaffCard } from './Staff.jsx'
 
 // Club Dashboard: the day at a glance on the hub home.
 // Weather (National Weather Service via weather-sync), events, lunch and dinner, golf traffic.
@@ -89,6 +90,7 @@ export function Dashboard({ acc, can }) {
               </Card>
             )
           })()}
+          {can.staff && <StaffCard day={day} isToday={day === today} />}
         </div>
       </div>}
     </section>

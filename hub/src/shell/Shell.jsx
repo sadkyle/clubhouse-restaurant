@@ -116,7 +116,7 @@ function Home({ acc, reorder }) {
   const [work, setWork] = useState(null)   // tile keys while reordering
   useEffect(() => { setWork(reorder ? list.map(t => t.key) : null) }, [reorder, list.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = work ? work.map(k => list.find(t => t.key === k)).filter(Boolean) : list
-  const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff' }
+  const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff', staff: acc.me?.role === 'owner' || acc.me?.role === 'manager' }
   return (
     <div className={'shell' + (reorder ? ' reordering' : '')}>
       {reorder
