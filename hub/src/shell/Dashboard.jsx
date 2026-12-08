@@ -7,7 +7,8 @@ import { lastFirst } from '../lib/names.js'
 // Club Dashboard: the day at a glance on the hub home.
 // Weather (National Weather Service via weather-sync), events, lunch and dinner, golf traffic.
 
-const OPEN_H = 11, CLOSE_H = 23            // the 12 operating hours used for the average and the day's rain chance
+const OPEN_H = 7, CLOSE_H = 22             // the golf day (7am to 10pm): high, low, average and rain chance
+const RAIN_FLAG = 35                        // rain chance that earns a flag on the folded weather card
 const WIND_NUISANCE = 20, WIND_DANGER = 30, GUST_DANGER = 40
 const res = sb.schema('reservations')
 const DAY_MS = 864e5
@@ -56,41 +57,49 @@ export function Dashboard({ acc, can }) {
       </div>
       {open && <div className="dashbody">
         <Alerts list={wx?.alerts || []} day={day} />
-        <Weather wx={wx} day={day} isToday={day === today} />
+        <Weather wx={wx} day={day} isToday={day === today} alerts={wx?.alerts || []} />
         <div className="dashgrid">
-          {can.calendar && <Card title="Events" empty={day === today ? 'No events today' : 'No events'} loading={!data}>
-            {data?.events.map(e => <div key={e.id} className="dline"><b className="dtime">{e.time || 'All day'}</b><span>{e.name}</span>{e.room && <span className="dmute">{e.room}</span>}{e.guests && <span className="dnum">{e.guests}</span>}</div>)}
-          </Card>}
+          {can.calendar && (() => {
+            const ev = data?.events || []
+            return (
+              <Card title="Events" empty={day === today ? 'No events today' : 'No events'} loading={!data} count={ev.length}
+                stat={ev.length ? <><b>{ev.length}</b><span className="dsum">{ev[0].time ? `${ev[0].time} ` : ''}{ev[0].name}{ev.length > 1 ? ` +${ev.length - 1}` : ''}</span></> : null}>
+                {ev.map(e => <div key={e.id} className="dline"><b className="dtime">{e.time || 'All day'}</b><span>{e.name}</span>{e.room && <span className="dmute">{e.room}</span>}{e.guests && <span className="dnum">{e.guests}</span>}</div>)}
+              </Card>
+            )
+          })()}
           {can.reservations && ['lunch', 'dinner'].map(m => {
             const s = data?.meals[m]
             return (
-              <Card key={m} title={m === 'lunch' ? 'Lunch' : 'Dinner'} empty={`No ${m} reservations`} loading={!data}
-                stat={s && s.tables ? <><b>{s.tables}</b> {s.tables === 1 ? 'table' : 'tables'} · <b>{s.covers}</b> covers</> : null}>
+              <Card key={m} title={m === 'lunch' ? 'Lunch' : 'Dinner'} empty={`No ${m} reservations`} loading={!data} count={s?.flags.length || 0}
+                stat={s && s.tables ? <><b>{s.tables}</b> {s.tables === 1 ? 'table' : 'tables'} · <b>{s.covers}</b> covers{s.flags.length > 0 && <i className="dmark" aria-label={`${s.flags.length} with occasions or notes`}>{s.flags.length}</i>}</> : null}>
                 {s?.flags.map(f => <div key={f.id} className="dline flag"><b className="dtime">{short(f.time)}</b><span>{f.who}</span><span className="dtags">{f.tags.map(t => <span key={t.kind + t.text} className={'dtag ' + t.kind}>{t.text}</span>)}</span></div>)}
               </Card>
             )
           })}
           <Card title="Golf" empty="No tee times" loading={!data} tag={data?.golf?.sample ? 'Sample' : ''}
-            stat={data?.golf?.players ? <><b>{data.golf.players}</b> players · <b>{data.golf.groups}</b> groups</> : null}>
-            {data?.golf?.players > 0 && <>
-              <div className="dline"><span className="dmute">First</span><b>{short(data.golf.first)}</b><span className="dmute">Last</span><b>{short(data.golf.last)}</b><span className="dmute">Busiest</span><b>{data.golf.peak}</b></div>
-              <Bars hours={data.golf.byHour} />
-            </>}
-          </Card>
+            stat={data?.golf?.players ? <><b>{data.golf.players}</b> players · <b>{data.golf.groups}</b> groups</> : null} />
         </div>
       </div>}
     </section>
   )
 }
 
+// One summary line; a tap opens the detail lines when there are any.
 function Card({ title, stat, empty, loading, tag, children }) {
+  const [open, setOpen] = useState(false)
   const kids = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean)
-  const blank = !loading && !stat && !kids.length
-  if (blank) return <div className="dcard blank"><span>{empty}</span></div>
+  if (!loading && !stat && !kids.length) return <div className="dcard blank"><span>{empty}</span></div>
+  const more = !loading && kids.length > 0
+  const Head = more ? 'button' : 'div'
   return (
-    <div className="dcard">
-      <div className="dcardhd"><h2>{title}</h2>{tag && <span className="dsample">{tag}</span>}{stat && <span className="dstat">{stat}</span>}</div>
-      {loading ? <div className="dload" /> : kids}
+    <div className={'dcard' + (open ? ' open' : '')}>
+      <Head className="dcardhd" {...(more ? { type: 'button', 'aria-expanded': open, onClick: () => setOpen(!open) } : {})}>
+        <h2>{title}</h2>{tag && <span className="dsample">{tag}</span>}
+        {loading ? <span className="dload" /> : <span className="dstat">{stat}</span>}
+        {more && <i className="dchev">{open ? '▴' : '▾'}</i>}
+      </Head>
+      {open && <div className="dcardbody">{kids}</div>}
     </div>
   )
 }
@@ -111,46 +120,59 @@ function Alerts({ list, day }) {
   )
 }
 
-function Weather({ wx, day, isToday }) {
+function Weather({ wx, day, isToday, alerts }) {
+  const [open, setOpen] = useState(false)
   const hours = useMemo(() => (wx?.forecast?.hours || []).filter(h => ymd(new Date(h.t)) === day), [wx, day])
   if (!wx) return <div className="dwx"><div className="dload" /></div>
   if (!hours.length) return <div className="dcard blank"><span>{wx.forecast ? 'No forecast for this day yet' : 'Weather is loading'}</span></div>
-  const ops = hours.filter(h => { const H = new Date(h.t).getHours(); return H >= OPEN_H && H < CLOSE_H })
-  const use = ops.length ? ops : hours
+  const golf = hours.filter(h => { const H = new Date(h.t).getHours(); return H >= OPEN_H && H <= CLOSE_H })
+  const use = golf.length ? golf : hours
+  const hi = Math.max(...use.map(h => h.temp)), lo = Math.min(...use.map(h => h.temp))
   const avg = Math.round(use.reduce((s, h) => s + h.temp, 0) / use.length)
   const rain = Math.max(...use.map(h => h.pop || 0))
   const now = isToday ? hours.find(h => new Date(h.t).getHours() === new Date().getHours()) || hours[0] : null
-  const hi = Math.max(...hours.map(h => h.temp)), lo = Math.min(...hours.map(h => h.temp))
   const worst = use.reduce((w, h) => (windLevel(h) > windLevel(w) || (windLevel(h) === windLevel(w) && h.wind > (w?.wind ?? -1)) ? h : w), null)
   const lvl = windLevel(worst)
-  const strip = isToday ? hours.filter(h => new Date(h.t).getTime() >= Date.now() - 36e5) : hours.filter(h => new Date(h.t).getHours() >= 7)
+  const dayStart = parse(day).getTime()
+  const storm = use.some(h => /thunder|lightning/i.test(h.sky)) || alerts.some(a => /thunder|lightning|tornado/i.test(a.event) && (!a.ends || Date.parse(a.ends) > dayStart) && (!a.onset || Date.parse(a.onset) < dayStart + DAY_MS))
+  const flags = [
+    rain >= RAIN_FLAG && { k: 'rain', t: `${rain}% rain` },
+    storm && { k: 'storm', t: 'Thunderstorms' },
+    lvl > 0 && { k: 'wind l' + lvl, t: `Wind ${worst.wind}${worst.gust ? `, gusts ${worst.gust}` : ''} · ${lvl === 2 ? 'Dangerous' : 'Nuisance'}` },
+  ].filter(Boolean)
+  const strip = isToday ? hours.filter(h => new Date(h.t).getTime() >= Date.now() - 36e5) : hours.filter(h => new Date(h.t).getHours() >= OPEN_H)
+  const hr = H => (H === 0 ? '12a' : H < 12 ? `${H}a` : H === 12 ? '12p' : `${H - 12}p`)
   return (
-    <div className="dwx">
-      <div className="dwxtop">
-        <div className="dwxnow">
-          <span className="dwxtemp">{now ? now.temp : hi}°</span>
-          <span className="dwxsky">{(now || worst || hours[0]).sky}</span>
-        </div>
+    <div className={'dwx' + (open ? ' open' : '')}>
+      <button type="button" className="dwxtop" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="dwxtemp">{now ? now.temp : hi}°</span>
+        <span className="dwxmid">
+          <span className="dwxsky">{(now || use[Math.floor(use.length / 2)]).sky}</span>
+          <span className="dwxfacts"><span>H <b>{hi}°</b> L <b>{lo}°</b></span><span><b>{rain}%</b> rain</span></span>
+        </span>
+        <i className="dchev">{open ? '▴' : '▾'}</i>
+      </button>
+      {flags.length > 0 && <div className="dflags">{flags.map(f => <span key={f.k} className={'dflag ' + f.k}>{f.t}</span>)}</div>}
+      {open && <div className="dwxmore">
         <div className="dwxfacts">
-          <span><b>{avg}°</b> avg {OPEN_H > 12 ? OPEN_H - 12 : OPEN_H}a to {CLOSE_H - 12}p</span>
-          {!now && <span><b>{hi}°</b> / {lo}°</span>}
-          <span><b>{rain}%</b> rain</span>
-          <span className={'dwind l' + lvl}><b>{worst?.wind ?? 0}</b> mph {worst?.dir}{worst?.gust ? `, gusts ${worst.gust}` : ''}{lvl === 2 ? ' · Dangerous' : lvl === 1 ? ' · Nuisance' : ''}</span>
+          <span>{hr(OPEN_H)} to {hr(CLOSE_H)}</span>
+          <span><b>{avg}°</b> avg</span>
+          <span className={'dwind l' + lvl}><b>{worst?.wind ?? 0}</b> mph {worst?.dir}{worst?.gust ? `, gusts ${worst.gust}` : ''}</span>
         </div>
-      </div>
-      <div className="dhours">
-        {strip.map(h => {
-          const d = new Date(h.t), l = windLevel(h)
-          return (
-            <div key={h.t} className="dhour">
-              <small>{d.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '').toLowerCase()}</small>
-              <b>{h.temp}°</b>
-              <span className={'dpop' + (h.pop >= 50 ? ' wet' : '')}>{h.pop}%</span>
-              <span className={'dw l' + l}><Arrow dir={h.dir} />{h.wind}</span>
-            </div>
-          )
-        })}
-      </div>
+        <div className="dhours">
+          {strip.map(h => {
+            const d = new Date(h.t), l = windLevel(h)
+            return (
+              <div key={h.t} className="dhour">
+                <small>{d.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '').toLowerCase()}</small>
+                <b>{h.temp}°</b>
+                <span className={'dpop' + (h.pop >= RAIN_FLAG ? ' wet' : '')}>{h.pop}%</span>
+                <span className={'dw l' + l}><Arrow dir={h.dir} />{h.wind}</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>}
     </div>
   )
 }
@@ -161,17 +183,6 @@ const Arrow = ({ dir }) => {
   const i = DIRS.indexOf(dir)
   if (i < 0) return null
   return <svg className="darrow" width="10" height="10" viewBox="0 0 10 10" style={{ transform: `rotate(${i * 22.5 + 180}deg)` }} aria-label={dir}><path d="M5 1 L8 8 L5 6.5 L2 8 Z" fill="currentColor" /></svg>
-}
-
-function Bars({ hours }) {
-  const max = Math.max(1, ...hours.map(h => h.n))
-  return (
-    <div className="dbars" aria-label="Players by hour">
-      {hours.map(h => (
-        <div key={h.h} className="dbar"><i style={{ height: `${Math.max(6, (h.n / max) * 100)}%` }} /><small>{h.h > 12 ? h.h - 12 : h.h}</small></div>
-      ))}
-    </div>
-  )
 }
 
 // Weather row: read the cache; ask weather-sync for a refresh when the forecast is old. Re-read every 2 minutes.

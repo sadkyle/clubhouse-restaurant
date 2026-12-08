@@ -221,3 +221,40 @@ a.brand.homelink { color: inherit; text-decoration: none; }
 .dline.flag { align-items: flex-start; }
 .dline.flag > span:not(.dtags) { flex: none; max-width: 40%; }
 .dline.flag .dtags { flex: 1 1 0; }
+
+/* Dashboard pass 2: everything fits the phone; one line per section, tap for more. */
+.dash, .dashbody, .dashgrid, .dwx, .dcard, .dalerts { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dash { overflow-x: hidden; }
+.dashgrid > * { min-width: 0; }
+.dcard { padding: 0; gap: 0; overflow: hidden; }
+.dcard.blank { padding: 8px 14px; }
+.dcardhd { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: none; border: 0; font: inherit; color: inherit; text-align: left; min-width: 0; }
+button.dcardhd { cursor: pointer; }
+.dcardhd h2 { flex: none; }
+.dstat { margin-left: auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
+.dsum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 15px; }
+.dmark { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, var(--rust) 14%, transparent); color: var(--rust); font-size: 11px; font-style: normal; font-weight: 700; }
+.dchev { flex: none; font-style: normal; color: var(--muted); font-size: 12px; }
+.dcardbody { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.dcardhd .dload { flex: 1; margin-left: auto; max-width: 140px; }
+.dline { flex-wrap: nowrap; }
+.dline > span { min-width: 0; }
+.dwx { padding: 0; overflow: hidden; }
+.dwxtop { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.dwxtop .dwxtemp { font-size: 34px; flex: none; }
+.dwxmid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dwxmid .dwxsky { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 15px; }
+.dwxmid .dwxfacts { gap: 4px 12px; }
+.dflags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
+.dflag { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 10px; background: color-mix(in srgb, var(--brass) 20%, transparent); color: #6E4A0E; }
+.dflag.rain { background: #DCEAF4; color: #1F5F8B; }
+.dflag.storm { background: #8E1B12; color: #FFF5EE; }
+.dflag.wind.l1 { background: #F6E3B0; color: #7A4A00; }
+.dflag.wind.l2 { background: #F4D2CC; color: #A1160B; }
+.dwxmore { border-top: 1px solid var(--line); padding: 10px 14px 12px; min-width: 0; }
+.dwxmore .dhours { margin-top: 8px; }
+.dstat { display: block; text-overflow: ellipsis; }
+.dsum { margin-left: 6px; }
+.dmark { margin-left: 6px; vertical-align: 2px; }
+.dline .dnum, .dline .dtime { flex: none; }
+.dline .dmute { flex: 0 1 auto; max-width: 35%; }
