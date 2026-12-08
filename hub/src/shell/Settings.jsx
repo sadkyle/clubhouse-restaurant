@@ -18,7 +18,7 @@ const EXTERNAL = ['inventory', 'winemenu']
 const profiles = () => sb.schema('public').from('profiles')
 const toolName = k => [...TOOLS, ...PERMS].find(t => t.key === k)?.name || k
 
-export function SettingsPage({ acc, onHome }) {
+export function SettingsPage({ acc, onHome, onReorder }) {
   const [open, setOpen] = useState('users')
   const [users, setUsers] = useState(null)
   const [pinSet, setPinSet] = useState(false)
@@ -55,6 +55,9 @@ export function SettingsPage({ acc, onHome }) {
       </header>
       <main className="setwrap">
         {err && <div className="formerr">{err}</div>}
+        <section className="setsec">
+          <button className="setsechd" onClick={onReorder}><b>Reorder home screen</b><small /><i>›</i></button>
+        </section>
         <Sec k="users" title="Users" summary={users ? `${others.length} ${others.length === 1 ? 'person' : 'people'}` : ''}>
           <div className="userlist">
             {(users || []).map(u => (

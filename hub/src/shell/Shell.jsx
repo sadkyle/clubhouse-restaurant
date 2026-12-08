@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LeftChanges } from '../LeftChanges.jsx'
 import { useAccess, visibleTools, canUse, signOut, TOOLS } from '../lib/access.js'
 import { shell, sb } from '../lib/supabase.js'
 import { useLocal, Sheet, Field } from '../ui.jsx'
 import { SignIn, SetPassword } from './SignIn.jsx'
 import { SettingsPage } from './Settings.jsx'
+import { Dashboard } from './Dashboard.jsx'
 import { CalendarPage } from './Calendar.jsx'
 import { FunctionSheets } from '../fsheets/FSheets.jsx'
 import { PublicInvoice } from '../fsheets/Invoices.jsx'
@@ -61,7 +62,7 @@ function Routes({ acc }) {
   if (path === '/settings') {
     if (!acc.session) return <Redirect to="/sign-in?next=/settings" />
     if (acc.me?.role !== 'owner') return <Redirect to="/" />
-    return <SettingsPage acc={acc} onHome={() => go('/')} />
+    return <SettingsPage acc={acc} onHome={() => go('/')} onReorder={() => go('/reorder')} />
   }
   if (path === '/calendar') {
     if (!canUse(acc.me, acc.tools, 'calendar')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/calendar'} />
@@ -72,6 +73,7 @@ function Routes({ acc }) {
     if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path + window.location.search)} />
     return <FunctionSheets acc={acc} go={go} sub={fsm[1]} />
   }
+  if (path === '/reorder') return <Home acc={acc} reorder />
   if (path !== '/') return <Redirect to="/" />
   return <Home acc={acc} />
 }
@@ -98,7 +100,7 @@ function Bar({ acc, back }) {
   )
 }
 
-function Home({ acc }) {
+function Home({ acc, reorder }) {
   const tools = visibleTools(acc)
   const [localOrder, setLocalOrder] = useLocal('shell.order', [])
   const saved = acc.me ? acc.me.tile_order || [] : localOrder
@@ -111,66 +113,109 @@ function Home({ acc }) {
     if (acc.me) shell.rpc('save_tile_order', { keys }).then(() => { acc.me.tile_order = keys })
     else setLocalOrder(keys)
   }
+  const [work, setWork] = useState(null)   // tile keys while reordering
+  useEffect(() => { setWork(reorder ? list.map(t => t.key) : null) }, [reorder, list.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = work ? work.map(k => list.find(t => t.key === k)).filter(Boolean) : list
+  const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff' }
   return (
-    <div className="shell">
-      <Bar acc={acc} />
+    <div className={'shell' + (reorder ? ' reordering' : '')}>
+      {reorder
+        ? <header className="shellbar">
+            <button className="hbtn" onClick={() => go('/', true)}>Cancel</button>
+            <span className="grow" />
+            <button className="hbtn primary" onClick={() => { save(work || list.map(t => t.key)); go('/', true) }}>Done</button>
+          </header>
+        : <Bar acc={acc} />}
+      {acc.session && acc.me && !reorder && <Dashboard acc={acc} can={can} />}
       <main className="tilewrap">
-        {list.length
-          ? <Tiles list={list} onOrder={save} />
+        {shown.length
+          ? <Tiles list={shown} reorder={reorder} onMove={setWork} />
           : <p className="emptytiles">{acc.session ? 'No tools on this account yet.' : ''}</p>}
       </main>
     </div>
   )
 }
 
-// Tiles open their tool on tap and reorder by dragging.
-function Tiles({ list, onOrder }) {
-  const [drag, setDrag] = useState(null) // { key, dx, dy }
+// Tiles open their tool on tap. In reorder mode a tile drags, the others slide out of its way, and it lands where it's let go.
+function Tiles({ list, reorder, onMove }) {
+  const [drag, setDrag] = useState(null) // { key, x, y } position of the lifted tile inside the grid
   const st = useRef(null)
+  const grid = useRef(null)
   const refs = useRef({})
+  const prev = useRef({})
+  // Slide tiles from where they were to their new spots.
+  useLayoutEffect(() => {
+    for (const t of list) {
+      const el = refs.current[t.key]
+      if (!el || drag?.key === t.key) continue
+      const was = prev.current[t.key], now = { x: el.offsetLeft, y: el.offsetTop }
+      if (was && (was.x !== now.x || was.y !== now.y)) {
+        el.style.transition = 'none'
+        el.style.transform = `translate(${was.x - now.x}px, ${was.y - now.y}px)`
+        void el.offsetWidth
+        el.style.transition = 'transform .22s ease'
+        el.style.transform = ''
+      }
+    }
+    prev.current = Object.fromEntries(list.map(t => [t.key, refs.current[t.key] ? { x: refs.current[t.key].offsetLeft, y: refs.current[t.key].offsetTop } : null]))
+  })
+  // The page listens while a tile is held: the tiles reorder under the finger, so the tile itself can't keep the pointer.
+  const live = useRef({})
+  live.current = { list, onMove }
   const down = (e, key) => {
-    if (e.button !== undefined && e.button !== 0) return
-    st.current = { key, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }
+    if (!reorder || (e.button !== undefined && e.button !== 0)) return
+    e.preventDefault()
+    const el = refs.current[key], g = grid.current.getBoundingClientRect()
+    st.current = { key, id: e.pointerId, gx: e.clientX - g.left - el.offsetLeft, gy: e.clientY - g.top - el.offsetTop }
+    setDrag({ key, x: el.offsetLeft, y: el.offsetTop })
+    const mv = ev => { if (ev.pointerId === st.current?.id) move(ev) }
+    const end = ev => {
+      if (ev.pointerId !== st.current?.id) return
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end)
+      up()
+    }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
   }
   const move = e => {
     const s = st.current
     if (!s) return
-    const dx = e.clientX - s.x, dy = e.clientY - s.y
-    if (!s.moved && Math.hypot(dx, dy) < 8) return
-    if (!s.moved) { s.moved = true; e.currentTarget.setPointerCapture?.(s.id) }
-    setDrag({ key: s.key, dx, dy })
-  }
-  const up = e => {
-    const s = st.current
-    st.current = null
-    if (!s) return
-    if (!s.moved) { const t = list.find(x => x.key === s.key); if (t) openTool(t.path); return }
-    // Drop on the tile whose center is nearest the pointer.
-    let best = null, bd = Infinity
-    for (const t of list) {
-      const r = refs.current[t.key]?.getBoundingClientRect()
-      if (!r) continue
-      const d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY)
-      if (d < bd) { bd = d; best = t.key }
-    }
-    setDrag(null)
-    if (best && best !== s.key) {
-      const keys = list.map(t => t.key).filter(k => k !== s.key)
-      keys.splice(list.findIndex(t => t.key === best), 0, s.key)
-      onOrder(keys)
+    const { list, onMove } = live.current
+    const g = grid.current.getBoundingClientRect()
+    const x = e.clientX - g.left - s.gx, y = e.clientY - g.top - s.gy
+    setDrag({ key: s.key, x, y })
+    // The slot nearest the pointer takes the tile; the rest shift around it.
+    let best = -1, bd = Infinity
+    list.forEach((t, i) => {
+      const el = refs.current[t.key]
+      if (!el) return
+      const cx = t.key === s.key ? prev.current[t.key]?.x ?? el.offsetLeft : el.offsetLeft
+      const cy = t.key === s.key ? prev.current[t.key]?.y ?? el.offsetTop : el.offsetTop
+      const d = Math.hypot(cx + el.offsetWidth / 2 - (e.clientX - g.left), cy + el.offsetHeight / 2 - (e.clientY - g.top))
+      if (d < bd) { bd = d; best = i }
+    })
+    const from = list.findIndex(t => t.key === s.key)
+    if (best >= 0 && best !== from) {
+      const keys = list.map(t => t.key)
+      keys.splice(from, 1); keys.splice(best, 0, s.key)
+      onMove(keys)
     }
   }
+  const up = () => { st.current = null; setDrag(null) }
   return (
-    <div className="tiles">
-      {list.map(t => (
-        <button key={t.key} ref={el => { refs.current[t.key] = el }} className={'tile t-' + t.key + (drag?.key === t.key ? ' lifted' : '')}
-          style={drag?.key === t.key ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
-          onPointerDown={e => down(e, t.key)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { st.current = null; setDrag(null) }}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTool(t.path) } }}>
-          <span className="tileicon" style={{ '--tool': `var(--tool-${t.key})` }}><ToolIcon k={t.key} /></span>
-          <span className="tilename">{t.name}</span>
-        </button>
-      ))}
+    <div className={'tiles' + (reorder ? ' moving' : '')} ref={grid}>
+      {list.map(t => {
+        const lifted = drag?.key === t.key
+        const el = refs.current[t.key]
+        return (
+          <button key={t.key} ref={el2 => { refs.current[t.key] = el2 }} className={'tile t-' + t.key + (lifted ? ' lifted' : '')}
+            style={lifted && el ? { transform: `translate(${drag.x - el.offsetLeft}px, ${drag.y - el.offsetTop}px)`, transition: 'none' } : undefined}
+            onClick={() => { if (!reorder) openTool(t.path) }}
+            onPointerDown={e => down(e, t.key)}>
+            <span className="tileicon" style={{ '--tool': `var(--tool-${t.key})` }}><ToolIcon k={t.key} /></span>
+            <span className="tilename">{t.name}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -224,7 +269,7 @@ function MyPin({ onClose }) {
   }
   return (
     <Sheet title={has ? 'Change my PIN' : 'Set my PIN'} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>}>
+      footer={<><button className="linkbtn" style={{ marginRight: 'auto' }} onClick={() => { onClose(); go('/reorder') }}>Reorder home screen</button><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>}>
       <div className="stack">
         <Field label="New PIN"><input className="in" type="password" inputMode="numeric" autoComplete="new-password" value={a} onChange={e => setA(digits(e.target.value))} autoFocus /></Field>
         <Field label="Again"><input className="in" type="password" inputMode="numeric" autoComplete="new-password" value={b} onChange={e => setB(digits(e.target.value))} onKeyDown={e => e.key === 'Enter' && save()} /></Field>
