@@ -3,7 +3,7 @@ import { useDay, actions } from './lib/store.js'
 import { statesFor, mealWin } from './lib/floor.js'
 import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
 import { ROLES, can, tableStatus, tableRefs, tablesIn, tableText } from './lib/service.js'
-import { TonightSheet } from './Tonight.jsx'
+import { TodaySheet, daySettingsLabel } from './Tonight.jsx'
 import { useLocal, Sheet, checkManagerPin, ExitApp } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
@@ -11,7 +11,7 @@ import { RoomTrack } from './Track.jsx'
 import { LeftChanges } from './LeftChanges.jsx'
 import { ResForm, AddChooser } from './Booking.jsx'
 import { BookingModal, Calendar } from './BookingModal.jsx'
-import { ReservationSheet, TableStateSheet, NotesSheet, DayNotesBanner, ArriveChooser, SeatChooser } from './Sheets.jsx'
+import { ReservationSheet, TableStateSheet, DayNotesBanner, ArriveChooser, SeatChooser } from './Sheets.jsx'
 import { KitchenView, SommView } from './Views.jsx'
 import { SettingsPage } from './Settings.jsx'
 import { DirectoryPage } from './Directory.jsx'
@@ -152,8 +152,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   const backToday = date !== today() && <button className="backtoday" onClick={() => { setDate(today()); setCalOpen(false) }}>Back to today</button>
   const serviceBar = () => (
     <div className="servicebar hide-sm">
-      <button className="notesbtn" onClick={() => open({ kind: 'notes' })}>Notes<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
-      {can(role, 'personal') && <button className="notesbtn" onClick={() => open({ kind: 'tonight' })}>{date === today() ? 'Tonight' : 'Staff'}<span className="srvcount">{serversOn.length}</span></button>}
+      <button className="notesbtn" onClick={() => open({ kind: 'today' })}>{daySettingsLabel(date)}<i className={'ndot' + (day.notes.length ? ' on' : '')} /></button>
       <div className="datenav">{calOpen === 'bar' && dateCal}
         <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">‹</button>
         <button className="mid calopener" aria-haspopup="dialog" aria-expanded={!!calOpen} onClick={() => setCalOpen(calOpen ? false : 'bar')}><b>{fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</b>{date === today() && <small>TODAY</small>}</button>
@@ -266,7 +265,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
         </label>}
         <button className="hbtn icon hide-sm" onClick={() => window.location.reload()} aria-label="Refresh" title="Refresh">↻</button>
         {can(role, 'settings') && <button className={'hbtn hide-sm' + (page === 'settings' ? ' on' : '')} onClick={() => setPage(page === 'settings' ? 'host' : 'settings')}>Settings</button>}
-        <button className="hbtn icon show-sm" onClick={() => open({ kind: 'notes' })} aria-label="Notes">Notes{day.notes.length ? <i className="hdot green" /> : null}</button>
+        <button className="hbtn icon show-sm" onClick={() => open({ kind: 'today' })} aria-label={daySettingsLabel(date)}>{date === today() ? 'Today' : 'Day'}{day.notes.length ? <i className="hdot green" /> : null}</button>
         <button className="hbtn icon show-sm" onClick={() => setMenu(true)} aria-label="More">⋯</button>
       </header>
       <div className="mobdate show-flex-sm">
@@ -282,7 +281,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
       </div>
 
       {page === 'host' && day.error && <div className="banner alert"><span>Connection problem: {day.error}</span></div>}
-      {page === 'host' && <DayNotesBanner notes={day.notes} onManage={() => open({ kind: 'notes' })} />}
+      {page === 'host' && <DayNotesBanner notes={day.notes} onManage={() => open({ kind: 'today', start: 'notes' })} />}
 
       {page === 'settings' && <SettingsPage ctx={ctx} act={act} onClose={() => setPage('host')} />}
       {page === 'directory' && <DirectoryPage ctx={ctx} onClose={() => setPage('host')} />}
@@ -307,7 +306,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
         </nav>
       )}
 
-      {sheet?.kind === 'tonight' && <TonightSheet ctx={ctx} act={act} onClose={close} />}
+      {sheet?.kind === 'today' && <TodaySheet ctx={ctx} act={act} start={sheet.start} onClose={close} />}
       {sheet?.kind === 'add' && <AddChooser ctx={ctx} onClose={close} onPick={k => open(k === 'walkin' ? { kind: 'walkin', preset: { room: room?.key } } : { kind: k })} />}
       <LeftChanges handlers={{
         booking: { saveLabel: 'Finish', save: e => { const p = e.data.preset; if (p.date && p.date !== date) setDate(p.date); open(e.data.mode === 'reservation' ? { kind: 'newres', preset: p } : { kind: e.data.mode, preset: p }) } },
@@ -356,7 +355,6 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
           <p style={{ margin: 0 }}>{moveAsk.text}</p>
         </Sheet>
       )}
-      {sheet?.kind === 'notes' && <NotesSheet date={date} notes={day.notes} act={act} role={role} settings={settings} onClose={close} />}
       {menu && (
         <Sheet title="More" onClose={() => setMenu(false)}>
           <div className="stack">
@@ -366,7 +364,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
               <select className="in" value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>}
             <a className="btn big" href="/">Home</a>
             <a className="btn big" href={FLOORPLANS_URL}>Floor plans</a>
-            {can(role, 'personal') && <button className="btn big" onClick={() => { open({ kind: 'tonight' }); setMenu(false) }}>{date === today() ? 'Tonight' : 'Staff'}</button>}
+            <button className="btn big" onClick={() => { open({ kind: 'today' }); setMenu(false) }}>{daySettingsLabel(date)}</button>
             {can(role, 'settings') && <button className="btn big" onClick={() => { setPage('settings'); setMenu(false) }}>Settings</button>}
             <button className="btn big" onClick={() => window.location.reload()}>Refresh</button>
             {access.signedIn && <button className="btn big" onClick={access.signOut}>Sign out</button>}

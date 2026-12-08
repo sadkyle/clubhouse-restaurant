@@ -84,8 +84,10 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
         {p.allergens?.length > 0 && <div className="allergy"><small>ALLERGIES</small><b>{p.allergens.join(', ')}</b></div>}
         {dietOf(p).some(i => i.level !== 'allergy') && <div className="dchips"><DietChips items={dietOf(p).filter(i => i.level !== 'allergy')} /></div>}
         {cel.length > 0 && <div className="row" style={{ gap: 6 }}>{cel.map(c => <span key={c} className="chip brass">{c}</span>)}</div>}
-        {p.preferences && <div className="notesbox"><div><small>Preferences</small><div>{p.preferences}</div></div>{mgr && p.notes && <div><small>Notes</small><div>{p.notes}</div></div>}</div>}
-        {!p.preferences && mgr && p.notes && <div className="notesbox"><div><small>Notes</small><div>{p.notes}</div></div></div>}
+        {(() => {
+          const box = [['Preferences', p.preferences, true], ['Notes', p.notes, mgr], ['From ForeTees', p.ft_notes, mgr]].filter(([, v, show]) => show && String(v || '').trim())
+          return box.length > 0 && <div className="notesbox">{box.map(([k, v]) => <div key={k}><small>{k}</small><div style={{ whiteSpace: 'pre-line' }}>{v}</div></div>)}</div>
+        })()}
         {rows.filter(r => r && r[1]).length > 0 && (
           <dl className="kv">{rows.filter(r => r && r[1]).map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         )}

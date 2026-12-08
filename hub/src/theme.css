@@ -977,3 +977,17 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .leftwhat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .leftwhat b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leftwhat small { color: var(--muted); }
+
+/* ForeTees event reservations: the event's name above the party */
+.pill .evline { display: inline-block; margin: 2px 0 1px; background: #F3E2B8; color: #6E4A0C; border: 1px solid #D9B25C; border-radius: 999px; font-size: .7em; font-weight: 800; padding: 1px 8px; letter-spacing: .02em; }
+
+/* Today Settings: folding parts */
+.daysets { display: flex; flex-direction: column; gap: 8px; }
+.dset { border: 1px solid #E4D3BC; border-radius: 12px; background: #FFFBF4; overflow: hidden; }
+.dsethd { width: 100%; display: flex; align-items: center; gap: 8px; padding: 13px 14px; background: none; border: 0; font: inherit; font-weight: 800; font-size: 1rem; color: #3B2414; cursor: pointer; text-align: left; }
+.dsethd .dsetn { font-style: normal; background: #7B3418; color: #fff; border-radius: 999px; font-size: .72em; padding: 1px 8px; }
+.dsethd .dchev { margin-left: auto; font-weight: 400; color: #8B6A4E; }
+.dset.open .dsethd { border-bottom: 1px solid #EFE2D0; }
+.dsetbody { padding: 12px 14px 14px; }
+.roomset + .roomset { border-top: 1px solid #F1E6D6; padding-top: 6px; }
+.roomtime { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 2px 0 6px; color: #6E5440; font-size: .9em; }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the ForeTees pull every day at 9am Eastern
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 America/New_York
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

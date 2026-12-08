@@ -253,38 +253,33 @@ export function DayNotesBanner({ notes, onManage }) {
   )
 }
 
-// v10 day notes panel: PIN first (managers skip it), then notes with types.
-export function NotesSheet({ date, notes, act, role, settings, onClose }) {
-  const [unlocked, setUnlocked] = useState(can(role, 'override'))
+// Day notes list with add and remove. Lives inside Today Settings.
+export function NotesBody({ date, notes, act }) {
   const [adding, setAdding] = useState(false)
   const [nf, setNf] = useState({ title: '', body: '', type: 'info' })
   const [err, setErr] = useState('')
-  if (!unlocked) return <PinSheet settings={settings} title="Day notes" reason="Enter PIN to manage day notes" onClose={onClose} onOk={() => setUnlocked(true)} />
   const save = async () => {
     if (!nf.title.trim()) return
     try { await act.saveNote({ service_date: date, title: nf.title.trim(), body: nf.body.trim(), type: nf.type }); setNf({ title: '', body: '', type: 'info' }); setAdding(false) } catch (e) { setErr(e.message) }
   }
   return (
-    <Sheet title="Day notes" sub={fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} onClose={onClose}>
-      <div className="stack">
-        {!notes.length && !adding && <div className="empty" style={{ textAlign: 'center' }}>No notes for this day</div>}
-        {notes.map(n => (
-          <div key={n.id} className={`dnote nt-${n.type || 'info'}`}>
-            <div style={{ flex: 1 }}><b>{n.title}</b>{n.body && <div className="dbody">{n.body}</div>}</div>
-            <button className="x" aria-label={`Remove ${n.title}`} onClick={() => act.deleteNote(n.id)}>×</button>
-          </div>
-        ))}
-        {adding ? (
-          <div className="panel stack" style={{ margin: 0 }}>
-            <Field label="Type"><Opts value={nf.type} onChange={v => setNf({ ...nf, type: v })} options={Object.entries(NOTE_TYPES).map(([k, v]) => ({ value: k, label: v.label }))} /></Field>
-            <Field label="Title"><input className="in" autoFocus value={nf.title} onChange={e => setNf({ ...nf, title: e.target.value })} /></Field>
-            <Field label="Details"><textarea className="in" rows={2} value={nf.body} onChange={e => setNf({ ...nf, body: e.target.value })} /></Field>
-            {err && <div className="err">{err}</div>}
-            <div className="row nowrap"><button className="btn big" style={{ flex: 1 }} onClick={() => setAdding(false)}>Cancel</button><button className="btn big primary" style={{ flex: 2 }} disabled={!nf.title.trim()} onClick={save}>Save note</button></div>
-          </div>
-        ) : <button className="addnote" onClick={() => setAdding(true)}>+ Add note</button>}
-      </div>
-    </Sheet>
+    <div className="stack">
+      {notes.map(n => (
+        <div key={n.id} className={`dnote nt-${n.type || 'info'}`}>
+          <div style={{ flex: 1 }}><b>{n.title}</b>{n.body && <div className="dbody">{n.body}</div>}</div>
+          <button className="x" aria-label={`Remove ${n.title}`} onClick={() => act.deleteNote(n.id)}>×</button>
+        </div>
+      ))}
+      {adding ? (
+        <div className="panel stack" style={{ margin: 0 }}>
+          <Field label="Type"><Opts value={nf.type} onChange={v => setNf({ ...nf, type: v })} options={Object.entries(NOTE_TYPES).map(([k, v]) => ({ value: k, label: v.label }))} /></Field>
+          <Field label="Title"><input className="in" autoFocus value={nf.title} onChange={e => setNf({ ...nf, title: e.target.value })} /></Field>
+          <Field label="Details"><textarea className="in" rows={2} value={nf.body} onChange={e => setNf({ ...nf, body: e.target.value })} /></Field>
+          {err && <div className="err">{err}</div>}
+          <div className="row nowrap"><button className="btn big" style={{ flex: 1 }} onClick={() => setAdding(false)}>Cancel</button><button className="btn big primary" style={{ flex: 2 }} disabled={!nf.title.trim()} onClick={save}>Save note</button></div>
+        </div>
+      ) : <button className="addnote" onClick={() => setAdding(true)}>+ Add note</button>}
+    </div>
   )
 }
 

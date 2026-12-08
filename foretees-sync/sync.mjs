@@ -1,0 +1,234 @@
+// ForeTees daily pull, run on the Pi at 9am by a systemd timer.
+// Opens a real Chromium window (on a virtual screen), signs in to ForeTees with the saved login,
+// pulls the next DAYS days of golf tee times and dining reservations and events, and posts them to the hub.
+// Phones, emails and birthdays are stripped here and never leave the Pi.
+//
+//   node sync.mjs           normal run
+//   node sync.mjs --check   same run, prints what it found, saves screenshots to ./logs
+import { chromium } from 'playwright-core'
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+loadEnv(join(HERE, '.env'))
+const E = process.env
+const CHECK = process.argv.includes('--check')
+const DAYS = Number(E.DAYS || 60)
+const GOLF_URL = E.GOLF_URL || 'https://app.foretees.com/v5/assets/legacy/proshop_welns2.htm'
+const DINING_URL = E.DINING_URL || 'https://app.foretees.com/dining_applebrookgc/'
+const INGEST_URL = E.INGEST_URL || 'https://rwwequdlmndyitlsyhjb.supabase.co/functions/v1/foretees-ingest'
+const PROFILE = E.PROFILE_DIR || join(HERE, 'profile')
+const LOGS = join(HERE, 'logs')
+const CHROME = E.CHROMIUM || ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => existsSync(p))
+
+function loadEnv(p) {
+  if (!existsSync(p)) return
+  for (const line of readFileSync(p, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/)
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '')
+  }
+}
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a)
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+const today = new Date()
+const FROM = ymd(today)
+const TO = ymd(new Date(today.getTime() + DAYS * 864e5))
+const AFTER = ymd(new Date(today.getTime() + (DAYS + 1) * 864e5))
+
+async function post(body) {
+  const r = await fetch(INGEST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-sync-key': E.SYNC_KEY }, body: JSON.stringify(body) })
+  const t = await r.text()
+  if (!r.ok) throw new Error(`hub said ${r.status}: ${t.slice(0, 300)}`)
+  return JSON.parse(t)
+}
+
+async function shot(page, name) {
+  try { mkdirSync(LOGS, { recursive: true }); await page.screenshot({ path: join(LOGS, `${ymd(new Date())}-${name}.png`), fullPage: true }) } catch { /* page gone */ }
+}
+
+// Sign in when ForeTees shows a password box (in the page or any frame). Same login for golf and dining.
+async function signIn(page, label) {
+  const findPw = async () => {
+    for (const f of page.frames()) {
+      const pw = f.locator('input[type=password]:visible').first()
+      if (await pw.count().catch(() => 0)) return { f, pw }
+    }
+    return null
+  }
+  let hit = null
+  for (let i = 0; i < 8 && !hit; i++) { hit = await findPw(); if (!hit) await sleep(1000) }
+  if (!hit) return false
+  if (!E.FT_USER || !E.FT_PASS) throw new Error('ForeTees asked to sign in and no login is saved in .env')
+  log(`${label}: signing in`)
+  const user = hit.f.locator('input[type=text]:visible, input[type=email]:visible, input:not([type]):visible').first()
+  await user.fill(E.FT_USER)
+  await hit.pw.fill(E.FT_PASS)
+  await hit.pw.press('Enter')
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  await sleep(2500)
+  if (await findPw()) { await shot(page, `${label}-signin`); throw new Error(`${label}: sign in did not take (wrong password, or ForeTees changed its sign in page)`) }
+  return true
+}
+
+// Golf: Reports > Tee Time Export, every day of the range, read straight from the report table.
+async function golf(ctx) {
+  const page = await ctx.newPage()
+  await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
+  await signIn(page, 'golf')
+  if (!page.url().includes('proshop')) await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  let href = null
+  for (let i = 0; i < 10 && !href; i++) {
+    for (const f of page.frames()) {
+      href = await f.evaluate(() => [...document.querySelectorAll('a')].find(a => a.innerText.trim() === 'Tee Time Export')?.href || null).catch(() => null)
+      if (href) break
+    }
+    if (!href) await sleep(1000)
+  }
+  if (!href) { await shot(page, 'golf-menu'); throw new Error('golf: could not find Tee Time Export in the menu') }
+  await page.goto(href, { waitUntil: 'domcontentloaded' })
+  const ok = await page.evaluate(([from, to]) => {
+    const fm = [...document.forms].find(f => f.start_date && f.end_date)
+    if (!fm) return false
+    fm.start_date.value = from; fm.end_date.value = to
+    if (fm.excel) fm.excel.value = ''
+    for (const d of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) if (fm[d]) fm[d].checked = true
+    const want = ['date', 'time', 'course_name', 'front_back', '9_18_hole_indicator', 'event_name', 'player_1', 'player_2', 'player_3', 'player_4', 'player_5', 'member_numbers', 'modes_of_transportation']
+    for (const el of fm.querySelectorAll('input[type=checkbox]')) if (!['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].includes(el.name)) el.checked = want.includes(el.name)
+    const btn = [...fm.querySelectorAll('input, button')].find(b => /view via webpage/i.test(b.value || b.innerText || ''))
+    if (!btn) return false
+    btn.click()
+    return true
+  }, [FROM, TO])
+  if (!ok) { await shot(page, 'golf-form'); throw new Error('golf: the Tee Time Export form has changed') }
+  await page.waitForSelector('#tee_time_report', { timeout: 60000 }).catch(() => {})
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  const table = await page.evaluate(() => {
+    const t = document.querySelector('#tee_time_report')
+    if (!t) return null
+    const strip = h => { const d = document.createElement('div'); d.innerHTML = String(h ?? ''); return d.innerText.replace(/\s+/g, ' ').trim() }
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.innerText.replace(/\s+/g, ' ').trim())
+    let rows
+    const $ = window.jQuery
+    if ($ && $.fn?.dataTable?.isDataTable?.(t)) rows = $(t).DataTable().rows().data().toArray().map(r => (Array.isArray(r) ? r : Object.values(r)).map(strip))
+    else rows = [...t.tBodies[0].rows].filter(r => !r.querySelector('.dataTables_empty')).map(r => [...r.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim()))
+    return { heads, rows }
+  })
+  if (!table) { await shot(page, 'golf-report'); throw new Error('golf: the report table did not load') }
+  // Headers run Date, Time, Course Name, Front/Back, Event Name, Player 1, Member Number, Mode of Transportation, Player 2, ...
+  const rows = table.rows.map(cells => {
+    const r = { golfers: [] }
+    table.heads.forEach((h, i) => {
+      const v = cells[i] ?? ''
+      if (/^date$/i.test(h)) r.date = v
+      else if (/^time$/i.test(h)) r.time = v
+      else if (/course/i.test(h)) r.course = v
+      else if (/front|back/i.test(h)) r.side = v
+      else if (/9\/18|hole/i.test(h)) r.holes = v
+      else if (/event/i.test(h)) r.event = v
+      else if (/^player/i.test(h)) r.golfers.push({ name: v })
+      else if (/member/i.test(h) && r.golfers.length) r.golfers[r.golfers.length - 1].mem = v
+      else if (/transport/i.test(h) && r.golfers.length) r.golfers[r.golfers.length - 1].mot = v
+    })
+    return r
+  })
+  if (CHECK) await shot(page, 'golf-report')
+  await page.close()
+  log(`golf: ${rows.length} tee times`)
+  return { rows }
+}
+
+// Dining: open Upcoming Reservations and widen the app's own request to the whole range (cancellations and
+// waitlist included), with the range's events added to the same batch. The app signs its own request.
+async function dining(ctx) {
+  const page = await ctx.newPage()
+  let got = null
+  let marked = false
+  await page.route('**/v5/servlet/API**', async route => {
+    const req = route.request()
+    let cmds
+    try { cmds = JSON.parse(req.postData() || '') } catch { return route.continue() }
+    const i = Array.isArray(cmds) ? cmds.findIndex(c => c?.command === 'diningReservation') : -1
+    if (i < 0 || marked) return route.continue()
+    marked = true
+    cmds[i] = {
+      ...cmds[i], limit: 5000, limit_offset: 0, row_count: true,
+      filter: [
+        { field: 'dateTime', operator: 'GREATER_OR_EQUAL', values: [`${FROM} 00:00:00`] },
+        { field: 'dateTime', operator: 'LESS_THAN', values: [`${AFTER} 00:00:00`] },
+      ],
+      order_by: ['dateTime:ASC'],
+      include_fields: [...new Set([...(cmds[i].include_fields || []), 'eventName', 'locationName', 'details', 'diningReservationDetail.member'])],
+    }
+    cmds.push({ command: 'diningEvent', filter: [{ field: 'date', operator: 'GREATER_OR_EQUAL', values: [FROM] }, { field: 'date', operator: 'LESS_OR_EQUAL', values: [TO] }] })
+    const resp = await route.fetch({ postData: JSON.stringify(cmds) })
+    try {
+      const j = await resp.json()
+      got = { j, resIdx: i, evIdx: cmds.length - 1 }
+    } catch { got = { error: `status ${resp.status()}` } }
+    return route.fulfill({ response: resp })
+  })
+  const base = DINING_URL.replace(/#.*$/, '')
+  await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
+  if (await signIn(page, 'dining')) {
+    await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+  }
+  for (let i = 0; i < 45 && !got; i++) await sleep(1000)
+  if (CHECK) await shot(page, 'dining')
+  await page.close()
+  if (!got) throw new Error('dining: the reservations list never loaded')
+  if (got.error) throw new Error(`dining: ${got.error}`)
+  if (got.j?.success === false) throw new Error(`dining: ForeTees said ${got.j.error || 'no'}`)
+  const pick = x => (Array.isArray(x) ? x : Array.isArray(x?.results) ? x.results : [])
+  const raw = pick(got.j.results?.[got.resIdx])
+  const events = pick(got.j.results?.[got.evIdx])
+  const KEEP = ['memNum', 'allergyInformation', 'drinkPreference', 'foodPreference', 'diningSpecialRequests']
+  const reservations = raw.map(r => ({
+    id: r.id, eventId: r.eventId, eventName: r.eventName, locationName: r.locationName, mealPeriodName: r.mealPeriodName,
+    dateTime: r.dateTime, date: r.date, time: r.time, covers: r.covers, cancelled: r.cancelled, waitlist: r.waitlist,
+    notes: r.notes, specialRequests: r.specialRequests, memberSpecialRequests: r.memberSpecialRequests,
+    details: (r.details || []).map(d => ({
+      memberId: d.memberId, guestId: d.guestId, name: d.name, nameProper: d.nameProper, cancelled: d.cancelled,
+      member: d.member ? Object.fromEntries(KEEP.map(k => [k, d.member[k] ?? ''])) : null,
+    })),
+  }))
+  const evs = events.map(e => ({ id: e.id, name: e.name, date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime, time: e.time }))
+  log(`dining: ${reservations.length} reservations, ${evs.length} events`)
+  return { reservations, events: evs, complete: raw.length < 5000 }
+}
+
+async function main() {
+  if (!E.SYNC_KEY) throw Object.assign(new Error('SYNC_KEY missing from .env'), { step: 'setup' })
+  if (!CHROME) throw Object.assign(new Error('Chromium not found (apt install chromium)'), { step: 'setup' })
+  log(`pulling ${FROM} to ${TO}`)
+  const ctx = await chromium.launchPersistentContext(PROFILE, {
+    executablePath: CHROME, headless: E.HEADLESS === '1', viewport: { width: 1280, height: 900 },
+    args: ['--no-first-run', '--disable-dev-shm-usage'],
+  })
+  let step = 'golf'
+  try {
+    const g = await golf(ctx)
+    step = 'dining'
+    const d = await dining(ctx)
+    step = 'upload'
+    const out = await post({ range: { from: FROM, to: TO }, golf: g, dining: d })
+    log('hub:', JSON.stringify(out.stats || out))
+  } catch (e) {
+    e.step = e.step || step
+    throw e
+  } finally {
+    await ctx.close().catch(() => {})
+  }
+}
+
+main().catch(async e => {
+  console.error(`failed at ${e.step || '?'}: ${e.message}`)
+  mkdirSync(LOGS, { recursive: true })
+  writeFileSync(join(LOGS, 'last-error.txt'), `${new Date().toISOString()} ${e.step || ''}\n${e.stack || e.message}\n`)
+  if (E.SYNC_KEY) await post({ error: e.message, step: e.step || '' }).catch(() => {})
+  process.exit(1)
+})

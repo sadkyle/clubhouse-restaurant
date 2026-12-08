@@ -31,6 +31,7 @@ export function tablesOf(items, types) {
 // Event layouts that touch a date. One row per event; rooms listed in data.event.rooms.
 // win = [startMin, endMin] when the event has times (rooms close only then), or null for all day.
 const hm = t => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0) }
+const clock = m => { const h = Math.floor(m / 60) % 24, mm = String(m % 60).padStart(2, '0'); return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}` }
 const winOf = (s, e) => { const a = hm(s), b = hm(e); return a == null || b == null || b <= a ? null : [a, b] }
 export async function loadEvents(date) {
   const club = sb.schema('club')
@@ -73,7 +74,9 @@ export function roomState(room, { events, roomDays, settings, win = null }) {
   const ev = events.find(e => e.rooms.includes(room.key) && eventApplies(e, win))
   if (ev) return { open: false, reason: ev.name, event: ev }
   const o = roomDays.find(r => r.room === room.key)
-  if (o) return { open: o.open, reason: o.open ? '' : 'Closed today', override: true }
+  const ow = o && !o.open ? winOf(o.start_time, o.end_time) : null
+  // A block for a time only closes the room where it overlaps what is being checked.
+  if (o && (o.open || !ow || !win || (ow[0] < win[1] && win[0] < ow[1]))) return { open: o.open, reason: o.open ? '' : ow ? `Closed ${clock(ow[0])} to ${clock(ow[1])}` : 'Closed today', override: true }
   const closed = (settings.roomsClosedByDefault || []).includes(room.key)
   if (!room.tables.length) return { open: false, reason: 'No standard layout' }
   return { open: !closed, reason: closed ? 'Closed by default' : '' }

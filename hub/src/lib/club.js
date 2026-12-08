@@ -24,6 +24,8 @@ export async function saveEvent(ev) {
   const { id, created_at, updated_at, created_by, org_id, location_id, ...body } = ev
   body.start_time = body.start_time || null
   body.end_time = body.end_time || null
+  // Edited in the hub: the daily ForeTees pull stops changing its name, date and times.
+  if (id && body.source === 'foretees') body.source = 'hub'
   if (id) return (await must(club.from('events').update(body).eq('id', id).select()))[0]
   return (await must(club.from('events').insert(body).select()))[0]
 }

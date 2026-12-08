@@ -1,0 +1,11 @@
+[Unit]
+Description=ForeTees daily pull for the Applebrook hub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=/usr/bin/xvfb-run -a /usr/bin/node __DIR__/sync.mjs
+TimeoutStartSec=15min

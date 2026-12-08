@@ -1,3 +1,4 @@
+import { sb } from '../lib/supabase.js'
 import { useEffect, useMemo, useState } from 'react'
 import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime } from '../lib/club.js'
 import { canUse, canEdit } from '../lib/access.js'
@@ -22,6 +23,7 @@ export function CalendarPage({ acc, go }) {
   const [times, setTimes] = useState([])   // floor plan event times
   const [timeFor, setTimeFor] = useState(null) // floor plan event being timed
   const [err, setErr] = useState('')
+  const [ftLists, setFtLists] = useState({}) // ForeTees event id -> { parties, covers }
   const editor = canEdit(acc.me, acc.tools, 'calendar') || canEdit(acc.me, acc.tools, 'function-sheets')
   const can = k => canUse(acc.me, acc.tools, k)
 
@@ -34,6 +36,13 @@ export function CalendarPage({ acc, go }) {
       setEvents(ev); setFloors(fl)
       floorTimes().then(setTimes).catch(() => setTimes([]))
       setSheetDays(await sheetDaysIn(ev.map(e => e.id)).catch(() => []))
+      const ftIds = ev.map(e => e.ft_event_id).filter(Boolean)
+      if (ftIds.length && can('reservations')) {
+        const { data } = await sb.schema('reservations').from('reservations').select('ft_event_id, party_size').in('ft_event_id', ftIds).not('status', 'in', '(cancelled,no_show)')
+        const m = {}
+        for (const r of data || []) { const x = m[r.ft_event_id] ||= { parties: 0, covers: 0 }; x.parties++; x.covers += r.party_size || 0 }
+        setFtLists(m)
+      }
       setErr('')
     } catch (e) { setErr(e.message) }
   }
@@ -102,11 +111,13 @@ export function CalendarPage({ acc, go }) {
                 {e.start_date !== e.end_date && <span>{fmtDate(e.start_date)} to {fmtDate(e.end_date)}</span>}
                 <span>{span(e.start_time, e.end_time)}</span>
                 {!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}
-                {e.guest_count && <span>{e.guest_count} guests</span>}
+                {e.ft_event_id && ftLists[e.ft_event_id]
+                  ? <span>{ftLists[e.ft_event_id].parties} {ftLists[e.ft_event_id].parties === 1 ? 'party' : 'parties'} · {ftLists[e.ft_event_id].covers} covers</span>
+                  : e.guest_count && <span>{e.guest_count} guests</span>}
               </div>
               <div className="celinks">
                 {can('function-sheets') && (hasSheet(e.id, day) || editor) && <button className="btn sm" onClick={() => go(`/function-sheets/${e.id}?day=${day}`)}>{hasSheet(e.id, day) ? 'Function sheet' : 'Start function sheet'}</button>}
-                {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
+                {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>{e.ft_event_id ? 'Reservation list' : 'Reservations'}</a>}
                 {can('floorplans') && sel.fp.length > 0 && <a className="btn sm" href="/floorplans/">Floor plans</a>}
               </div>
             </div>

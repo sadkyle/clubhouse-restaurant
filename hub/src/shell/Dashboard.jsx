@@ -77,8 +77,18 @@ export function Dashboard({ acc, can }) {
               </Card>
             )
           })}
-          <Card title="Golf" empty="No tee times" loading={!data} tag={data?.golf?.sample ? 'Sample' : ''}
-            stat={data?.golf?.players ? <><b>{data.golf.players}</b> players · <b>{data.golf.groups}</b> groups</> : null} />
+          {(() => {
+            const g = data?.golf
+            const tag = g?.stale ? (g.sync.ok ? 'Not synced' : 'Sync failed') : g?.sample ? 'Sample' : ''
+            const when = g?.sync && new Date(g.sync.started_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+            return (
+              <Card title="Golf" empty={g?.stale ? `No tee times · ${tag}` : 'No tee times'} loading={!data} tag={tag}
+                stat={g?.players ? <><b>{g.players}</b> players · <b>{g.groups}</b> groups</> : null}>
+                {g?.players > 0 && <div className="dline"><b className="dtime">{short(g.first)}</b><span>First tee time</span><span className="dmute">Last {short(g.last)}</span></div>}
+                {g?.players > 0 && g.sync && <div className="dline"><span>{g.sync.ok ? 'Synced' : 'Sync failed'} {when}</span></div>}
+              </Card>
+            )
+          })()}
         </div>
       </div>}
     </section>
@@ -211,13 +221,14 @@ function useDay(day, can) {
     let live = true
     setD(null)
     const load = async () => {
-      const [ev, fl, ft, rooms, rs, tee] = await Promise.all([
+      const [ev, fl, ft, rooms, rs, tee, sync] = await Promise.all([
         can.calendar ? listEvents(day, day).catch(() => []) : [],
         can.calendar ? floorEvents() : [],
         can.calendar ? floorTimes().catch(() => []) : [],
         diningRooms().catch(() => []),
         can.reservations ? res.from('reservations').select('id, kind, time, meal, party_size, name, status, occasion, occasion_note, notes').eq('service_date', day).then(r => r.data || []) : [],
         club.from('tee_sheet').select('tee_time, players, source').eq('day', day).order('tee_time').then(r => r.data || []),
+        club.from('sync_runs').select('ok, started_at, error').eq('source', 'foretees').order('started_at', { ascending: false }).limit(1).then(r => r.data?.[0] || null, () => null),
       ])
       if (!live) return
       const roomName = k => rooms.find(r => r.key === k)?.name || k
@@ -256,6 +267,9 @@ function useDay(day, can) {
         players, groups: tee.length, sample: tee.some(t => t.source === 'sample'),
         first: tee[0]?.tee_time, last: tee[tee.length - 1]?.tee_time, byHour,
         peak: peakH ? `${peakH.h > 12 ? peakH.h - 12 : peakH.h}${peakH.h >= 12 ? 'pm' : 'am'}` : '',
+        sync,
+        // Stale: last ForeTees pull failed, or the last good one is more than a day and a bit old.
+        stale: !!sync && (!sync.ok || Date.now() - Date.parse(sync.started_at) > 26 * 36e5),
       }
       setD({ events, meals, golf })
     }

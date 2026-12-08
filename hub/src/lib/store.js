@@ -105,9 +105,9 @@ export function actions(reload) {
       }
       await reload()
     },
-    setRoomDay: (date, room, open) => open === null
+    setRoomDay: (date, room, open, start = null, end = null) => open === null
       ? run(res.from('room_days').delete().match({ service_date: date, room }))
-      : run(res.from('room_days').upsert({ service_date: date, room, open })),
+      : run(res.from('room_days').upsert({ service_date: date, room, open, start_time: open ? null : start || null, end_time: open ? null : end || null })),
     setSection: (date, meal, room, server_id) => run(res.from('sections').upsert({ service_date: date, meal, room, server_id })),
     setOnShift: (date, server_id, on) => run(on
       ? res.from('server_days').upsert({ service_date: date, server_id })

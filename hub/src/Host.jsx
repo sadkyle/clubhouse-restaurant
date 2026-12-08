@@ -75,12 +75,13 @@ export function ResPill({ role, r, diners, people, rooms, serverOf, date, tableS
           {r.arrival && ['reserved', 'waitlist'].includes(r.status) && (
             <div className="arrtag">{r.arrival === 'partial' ? `${r.arrived} of ${r.party_size} here` : 'Arrived'}{r.waiting_at ? ` · ${r.waiting_at}` : ''}</div>
           )}
+          {r.event_name && <div className="evline">{r.event_name}</div>}
           {names.map((n, i) => <div className="nm" key={i}>{n}{nameAllergy[i]?.length > 0 && <span className="nmall">{nameAllergy[i].join(', ')}</span>}</div>)}
         </div>
         <div className="r">
           {r.status === 'partial' && <span className="ptag partial">Partial</span>}
           <div className={'tbox' + (r.tables.length ? '' : ' none')}>{r.tables.length ? tableText(r).replace(/ \+ /g, '+') : '—'}</div>
-          <div className="area"><span>{room?.name || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
+          <div className="area"><span>{room?.name || r.ft_location || (isWait ? 'Any' : '—')}</span><span className="bar">|</span><span>{srv ? srvShort(srv) : '—'}</span></div>
         </div>
       </button>
       {open && acts.length > 0 && (
