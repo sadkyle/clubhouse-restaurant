@@ -12,7 +12,9 @@ if [ ! -f .env ]; then cp .env.example .env; fi
 if ! grep -q '^FT_USER=.\+' .env; then
   read -rp "ForeTees username: " U
   read -rsp "ForeTees password: " P; echo
-  sed -i "s|^FT_USER=.*|FT_USER=$U|; s|^FT_PASS=.*|FT_PASS=$P|" .env
+  grep -v '^FT_USER=\|^FT_PASS=' .env > .env.tmp || true
+  { printf 'FT_USER=%s\n' "$U"; printf 'FT_PASS=%s\n' "$P"; cat .env.tmp; } > .env
+  rm -f .env.tmp
 fi
 chmod 600 .env
 sed "s|__USER__|$ME|; s|__DIR__|$DIR|g" foretees-sync.service | sudo tee /etc/systemd/system/foretees-sync.service >/dev/null
