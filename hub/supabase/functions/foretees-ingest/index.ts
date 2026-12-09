@@ -16,6 +16,12 @@ async function sha256(s: string) {
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
+// The Pi runs hourly: email only when a failure follows a good run, not every hour it keeps failing.
+async function firstFail(club: any) {
+  const { data } = await club.from("sync_runs").select("ok").eq("source", "foretees").order("started_at", { ascending: false }).limit(1);
+  return !data?.length || data[0].ok;
+}
+
 async function alert(subject: string, text: string) {
   const key = Deno.env.get("RESEND_API_KEY");
   if (!key) return;
@@ -42,8 +48,9 @@ Deno.serve(async (req) => {
 
   // The Pi hit a wall (login, page change). Log it, email Kyle, done.
   if (body.error) {
+    const first = await firstFail(club);
     await club.from("sync_runs").insert({ ok: false, error: String(body.error).slice(0, 2000), stats: { step: body.step || "" } });
-    await alert("ForeTees sync failed", `The daily ForeTees pull failed at ${body.step || "an unknown step"}:\n\n${body.error}`);
+    if (first) await alert("ForeTees sync failed", `The ForeTees pull failed at ${body.step || "an unknown step"}:\n\n${body.error}\n\nNo more emails until it works again.`);
     return json({ ok: false, logged: true });
   }
 
@@ -148,8 +155,9 @@ Deno.serve(async (req) => {
     return json({ ok: true, stats });
   } catch (e) {
     const msg = (e as Error).message;
+    const first = await firstFail(club);
     await club.from("sync_runs").insert({ ok: false, error: msg.slice(0, 2000), stats: { ...stats, step: "ingest" } });
-    await alert("ForeTees sync failed", `The daily ForeTees pull reached the hub but could not be saved:\n\n${msg}`);
+    if (first) await alert("ForeTees sync failed", `The ForeTees pull reached the hub but could not be saved:\n\n${msg}\n\nNo more emails until it works again.`);
     return json({ ok: false, error: msg }, 500);
   }
 });

@@ -23,4 +23,4 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now foretees-sync.timer
 echo
 echo "Running a test pull now..."
-xvfb-run -a node sync.mjs --check && echo "Test pull worked. It runs on its own every day at 9am." || echo "Test pull failed. Screenshots and the error are in $DIR/logs"
+xvfb-run -a node sync.mjs --check && echo "Test pull worked. It runs on its own every hour from 6am to 10pm." || echo "Test pull failed. Screenshots and the error are in $DIR/logs"

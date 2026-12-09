@@ -1,6 +1,6 @@
 # ForeTees sync (Pi)
 
-Pulls the next 60 days of ForeTees golf tee times and dining reservations and events every day at 9am Eastern and sends them to the hub's `foretees-ingest` function.
+Pulls the next 60 days of ForeTees golf tee times and dining reservations and events every hour from 6am to 10pm Eastern and sends them to the hub's `foretees-ingest` function.
 
 Setup: copy this folder to the Pi, then `bash install.sh`. It asks for the ForeTees login once and runs a test pull.
 

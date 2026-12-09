@@ -1,8 +1,8 @@
 [Unit]
-Description=Run the ForeTees pull every day at 9am Eastern
+Description=Run the ForeTees pull every hour from 6am to 10pm Eastern
 
 [Timer]
-OnCalendar=*-*-* 09:00:00 America/New_York
+OnCalendar=*-*-* 06..22:00:00 America/New_York
 Persistent=true
 RandomizedDelaySec=120
 

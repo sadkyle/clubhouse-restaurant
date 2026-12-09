@@ -38,16 +38,23 @@ export async function loadEvents(date) {
   const [rows, hub, times] = await Promise.all([
     must(fp.from('layouts').select('id,name,data').eq('kind', 'layout')),
     // Club Calendar events with rooms close those rooms too.
-    must(club.from('events').select('id,title,rooms,start_time,end_time').lte('start_date', date).gte('end_date', date)).catch(() => []),
+    must(club.from('events').select('id,title,rooms,start_time,end_time,floor_id').lte('start_date', date).gte('end_date', date)).catch(() => []),
     must(club.from('floor_times').select('layout_id,start_time,end_time')).catch(() => []),
   ])
-  const fromHub = hub.filter(e => e.rooms?.length).map(e => ({ id: 'club-' + e.id, name: e.title, rooms: e.rooms, data: null, club: true, win: winOf(e.start_time, e.end_time) }))
-  const fromFloor = rows.filter(r => {
+  const onDay = r => {
     const e = r.data?.event || {}
     if (!e.date) return false
     const end = e.multi && e.endDate ? e.endDate : e.date
     return date >= e.date && date <= end
-  }).map(r => {
+  }
+  // A floor plan linked to an event is that event: one closure, the event's times, both sets of rooms.
+  const linked = new Set(hub.map(e => e.floor_id).filter(Boolean))
+  const fromHub = hub.map(e => {
+    const plan = e.floor_id && rows.find(r => r.id === e.floor_id)
+    const rooms = [...new Set([...(e.rooms || []), ...(plan?.data?.event?.rooms || [])])]
+    return { id: 'club-' + e.id, name: e.title, rooms, data: plan?.data || null, club: true, win: winOf(e.start_time, e.end_time) }
+  }).filter(e => e.rooms.length)
+  const fromFloor = rows.filter(r => onDay(r) && !linked.has(r.id)).map(r => {
     const t = times.find(x => x.layout_id === r.id)
     const rooms = r.data.event.rooms || []
     // No times of its own: borrow them from a Club Calendar event that shares a room that day.

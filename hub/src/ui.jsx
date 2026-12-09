@@ -95,11 +95,10 @@ export const Switch = ({ on, onChange, label }) => (
   <button type="button" className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={!!on} aria-label={label} onClick={() => onChange(!on)} />
 )
 
-// Who a manager PIN belongs to. Each manager sets their own PIN in the hub; until anyone has, the shared PIN in Settings works.
+// Who a PIN belongs to. Everyone sets their own PIN in the hub.
 export async function checkManagerPin(pin, settings) {
   const { data, error } = await shell.rpc('check_pin', { p_pin: pin })
   if (!error && data?.name) return data.name
-  if ((error || data?.none) && settings?.managerPin && pin === String(settings.managerPin)) return 'Manager PIN'
   return null
 }
 

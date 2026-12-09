@@ -3,7 +3,9 @@ import { sb, res, must } from './supabase.js'
 import { loadFloor, loadEvents } from './floor.js'
 
 // Everything one service day needs, kept live across every device.
-const EMPTY_DAY = { reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [], onShift: [] }
+// Days whose 7shifts servers were synced this session.
+const synced = new Set()
+const EMPTY_DAY = { reservations: [], diners: [], people: {}, tableState: [], sections: [], roomDays: [], notes: [], events: [], onShift: [], dayServers: [] }
 
 export function useDay(date) {
   const [floor, setFloor] = useState(null)
@@ -25,7 +27,7 @@ export function useDay(date) {
         must(res.from('room_days').select('*').eq('service_date', d)),
         must(res.from('day_notes').select('*').eq('service_date', d).order('created_at')),
         loadEvents(d),
-        must(res.from('server_days').select('server_id').eq('service_date', d)),
+        must(res.from('server_days').select('server_id, off').eq('service_date', d)),
       ])
       const ids = reservations.map(r => r.id)
       const diners = ids.length ? await must(res.from('diners').select('*').in('reservation_id', ids).order('position')) : []
@@ -33,7 +35,8 @@ export function useDay(date) {
       const plist = pids.length ? await must(res.from('people').select('*').in('id', pids)) : []
       const people = Object.fromEntries(plist.map(p => [p.id, p]))
       if (d !== dateRef.current) return
-      setDay({ d, reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.map(x => x.server_id) })
+      setDay({ d, reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.filter(x => !x.off).map(x => x.server_id), dayServers: shifts.map(x => x.server_id) })
+      if (!synced.has(d)) { synced.add(d); sb.functions.invoke(`sevenshifts-day?date=${d}&sync=1`, { method: 'GET' }).catch(() => {}) }
       setError('')
     } catch (e) { setError(e.message) }
   }, [])
@@ -109,9 +112,13 @@ export function actions(reload) {
       ? run(res.from('room_days').delete().match({ service_date: date, room }))
       : run(res.from('room_days').upsert({ service_date: date, room, open, start_time: open ? null : start || null, end_time: open ? null : end || null })),
     setSection: (date, meal, room, server_id) => run(res.from('sections').upsert({ service_date: date, meal, room, server_id })),
-    setOnShift: (date, server_id, on) => run(on
-      ? res.from('server_days').upsert({ service_date: date, server_id })
-      : res.from('server_days').delete().match({ service_date: date, server_id })),
+    // Taken off stays off (7shifts syncs won't put them back). One-offs are removed outright.
+    setOnShift: (date, server_id, on) => run(res.from('server_days').upsert({ service_date: date, server_id, off: !on })),
+    addOneOff: async (date, name, color) => {
+      const initials = name.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase()
+      const [row] = await must(res.from('servers').insert({ name, initials, color_idx: color % 8, active: true, oneoff_date: date }).select('id'))
+      await run(res.from('server_days').upsert({ service_date: date, server_id: row.id, off: false }))
+    },
     saveServer: (id, patch) => run(id ? res.from('servers').update(patch).eq('id', id) : res.from('servers').insert(patch)),
     saveNote: n => run(n.id ? res.from('day_notes').update({ title: n.title, body: n.body }).eq('id', n.id) : res.from('day_notes').insert(n)),
     deleteNote: id => run(res.from('day_notes').delete().eq('id', id)),

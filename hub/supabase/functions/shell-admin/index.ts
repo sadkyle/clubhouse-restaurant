@@ -12,7 +12,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 const ORIGINS = ["https://clubhouse-hub-ten.vercel.app", "https://clubhouse-hub-applebrook-golf-club.vercel.app", "http://localhost:4173", "http://localhost:5173"];
 const DEFAULT_ORIGIN = ORIGINS[0];
-const TOOLS = ["calendar", "floorplans", "reservations", "function-sheets", "package-library", "inventory", "winemenu"];
+// Tool keys, plus "hub" (the home screen) and "dashboard" (the manager dashboard), which are granted like tools.
+const TOOLS = ["hub", "dashboard", "calendar", "floorplans", "reservations", "function-sheets", "package-library", "inventory", "winemenu"];
 const STAFF_EMAIL = "host-stand@example.com";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -51,6 +52,8 @@ Deno.serve(async (req) => {
     const { data: who } = await admin.auth.getUser(token);
     if (!who?.user) return json({ error: "Sign in first." }, 401);
     const sh = admin.schema("shell");
+    // Secrets live in the one locked-down table, club.integration_secrets (name, value).
+    const secrets = () => admin.schema("club").from("integration_secrets");
     const { data: me } = await sh.from("users").select("role").eq("id", who.user.id).maybeSingle();
     if (me?.role !== "owner") return json({ error: "Owner only." }, 403);
 
@@ -65,7 +68,7 @@ Deno.serve(async (req) => {
         const { data: u } = await admin.auth.admin.getUserById(r.id);
         out.push({ ...r, joined: !!u?.user?.last_sign_in_at });
       }
-      const { data: pin } = await sh.from("secrets").select("key").eq("key", "pin_hash").maybeSingle();
+      const { data: pin } = await secrets().select("name").eq("name", "pin_hash").maybeSingle();
       return json({ users: out, pinSet: !!pin });
     }
 
@@ -86,9 +89,10 @@ Deno.serve(async (req) => {
         if (users.length < 200) break;
       }
       if (existing) {
-        const { data: already } = await sh.from("users").select("id").eq("id", existing.id).maybeSingle();
-        if (already) return json({ error: "That person is already a user." }, 400);
-        const { error } = await sh.from("users").insert({ id: existing.id, name, email, role, apps });
+        // Sign-ups land in the list with no tools; only someone who already has tools counts as a user.
+        const { data: already } = await sh.from("users").select("id, apps, role").eq("id", existing.id).maybeSingle();
+        if (already && (already.role === "owner" || (already.apps || []).length)) return json({ error: "That person is already a user." }, 400);
+        const { error } = await sh.from("users").upsert({ id: existing.id, name, email, role, apps });
         if (error) return json({ error: error.message }, 400);
         const emailed = await sendMail(email, "You've been added to the Applebrook Clubhouse hub", `Hi ${name},\n\nYou now have access to the Applebrook Clubhouse hub. Sign in with your existing email and password:\n\n${origin}/sign-in\n`);
         return json({ ok: true, existing: true, emailed, link: `${origin}/sign-in` });
@@ -96,7 +100,7 @@ Deno.serve(async (req) => {
 
       const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { data: { name } } });
       if (error || !data?.user || !data?.properties?.hashed_token) return json({ error: error?.message || "Couldn't create the invite." }, 400);
-      const { error: ie } = await sh.from("users").insert({ id: data.user.id, name, email, role, apps });
+      const { error: ie } = await sh.from("users").upsert({ id: data.user.id, name, email, role, apps });
       if (ie) return json({ error: ie.message }, 400);
       const link = `${origin}/set-password?t=${data.properties.hashed_token}&k=invite`;
       const emailed = await sendMail(email, "Your Applebrook Clubhouse invite", `Hi ${name},\n\nYou've been invited to the Applebrook Clubhouse hub. Open this link to set your password:\n\n${link}\n`);
@@ -116,8 +120,8 @@ Deno.serve(async (req) => {
     if (b.action === "set_pin") {
       const pin = String(b.pin || "");
       if (!/^\d{4,8}$/.test(pin)) return json({ error: "Use 4 to 8 digits." }, 400);
-      const { data: sec } = await sh.from("secrets").select("key, value");
-      const get = (k: string) => (sec || []).find((s) => s.key === k)?.value;
+      const { data: sec } = await secrets().select("name, value");
+      const get = (k: string) => (sec || []).find((s) => s.name === k)?.value;
       let staffId = get("staff_user_id");
       let staffPw = get("staff_password");
       if (!staffId || !staffPw) {
@@ -126,17 +130,17 @@ Deno.serve(async (req) => {
         if (error || !made?.user) return json({ error: error?.message || "Couldn't set up the host stand account." }, 400);
         staffId = made.user.id;
         // Keep the host stand account out of the inventory app.
-        await admin.schema("public").from("profiles").update({ disabled: true, name: "Host stand" }).eq("id", staffId);
+        await sh.from("users").upsert({ id: staffId, name: "Host stand", email: STAFF_EMAIL, role: "staff", apps: ["reservations"], disabled: true });
       }
       const salt = rand(16);
       const rows = [
-        { key: "staff_user_id", value: staffId },
-        { key: "staff_password", value: staffPw },
-        { key: "pin_salt", value: salt },
-        { key: "pin_hash", value: await sha(salt + pin) },
-        { key: "pin_fail", value: JSON.stringify({ n: 0, until: 0 }) },
+        { name: "staff_user_id", value: staffId },
+        { name: "staff_password", value: staffPw },
+        { name: "pin_salt", value: salt },
+        { name: "pin_hash", value: await sha(salt + pin) },
+        { name: "pin_fail", value: JSON.stringify({ n: 0, until: 0 }) },
       ].map((r) => ({ ...r, updated_at: new Date().toISOString() }));
-      const { error: se } = await sh.from("secrets").upsert(rows);
+      const { error: se } = await secrets().upsert(rows);
       if (se) return json({ error: se.message }, 400);
       await sh.from("users").upsert({ id: staffId, name: "Host stand", email: STAFF_EMAIL, role: "staff", apps: ["reservations"] });
       return json({ ok: true });

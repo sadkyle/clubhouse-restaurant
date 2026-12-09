@@ -78,7 +78,8 @@ export function LinkEventSheet({ fp, events, floors = [], time, onDone, onClose 
   }
   const create = async () => {
     try {
-      await saveEvent({ title: fp.name, start_date: fp.start, end_date: fp.end, rooms: fp.rooms || [], start_time: time?.start_time || null, end_time: time?.end_time || null, floor_id: fp.id })
+      const ev = await saveEvent({ title: fp.name, start_date: fp.start, end_date: fp.end, rooms: fp.rooms || [], start_time: time?.start_time || null, end_time: time?.end_time || null })
+      await linkFloor(ev.id, fp.id)
       onDone()
     } catch (x) { setErr(x.message) }
   }

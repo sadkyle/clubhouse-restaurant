@@ -41,8 +41,11 @@ function Part({ k, title, count, open, fold, children }) {
 }
 
 function Servers({ ctx, act }) {
-  const { date, meal, rooms, servers, onShift, sections } = ctx
-  const roster = servers.filter(s => s.active !== false)
+  const { date, meal, rooms, servers, onShift, dayServers = [], sections } = ctx
+  // Today's list: who 7shifts has on (or a manager took off), plus one-offs added for today.
+  const roster = servers.filter(s => s.active !== false && (dayServers.includes(s.id) || s.oneoff_date === date))
+  const [add, setAdd] = useState('')
+  const addOne = async () => { const n = add.trim(); if (!n) return; setAdd(''); await act.addOneOff(date, n, servers.length) }
   const [on, setOn] = useState(onShift)
   useEffect(() => { setOn(onShift) }, [onShift])
   const toggle = (id, v) => { setOn(x => (v ? [...x, id] : x.filter(y => y !== id))); act.setOnShift(date, id, v) }
@@ -60,7 +63,11 @@ function Servers({ ctx, act }) {
             </label>
           )
         })}
-        {!roster.length && <div className="empty">No servers on the roster yet.</div>}
+        {!roster.length && <div className="empty">No servers scheduled</div>}
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <input className="in" style={{ maxWidth: 240 }} placeholder="Name" aria-label="Add a server for today" value={add} onChange={e => setAdd(e.target.value)} onKeyDown={e => e.key === 'Enter' && addOne()} />
+        <button className="btn" disabled={!add.trim()} onClick={addOne}>Add for today</button>
       </div>
       {onList.length > 0 && (
         <div>

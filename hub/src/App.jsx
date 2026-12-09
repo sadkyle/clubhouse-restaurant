@@ -4,7 +4,7 @@ import { statesFor, mealWin } from './lib/floor.js'
 import { today, addDays, fmtDate, fmtTime, closedReason, setClock24, slots } from './lib/time.js'
 import { ROLES, can, tableStatus, tableRefs, tablesIn, tableText } from './lib/service.js'
 import { TodaySheet, daySettingsLabel } from './Tonight.jsx'
-import { useLocal, Sheet, checkManagerPin, ExitApp } from './ui.jsx'
+import { useLocal, Sheet, ExitApp } from './ui.jsx'
 import { ResList } from './Host.jsx'
 import { FloorMap, Legend } from './Floor.jsx'
 import { RoomTrack } from './Track.jsx'
@@ -42,7 +42,6 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   const [sheet, setSheet] = useState(null)
   const [roomKey, setRoomKey] = useState(null)
   const [menu, setMenu] = useState(false)
-  const [unlocked, setUnlocked] = useState(() => { try { return sessionStorage.getItem('hub.unlocked') === '1' } catch { return false } })
   const [calOpen, setCalOpen] = useState(false)
   const [listW, setListW] = useLocal('hub.listW', 400)
   const [listOpen, setListOpen] = useLocal('hub.listOpen', true)
@@ -95,7 +94,6 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   useEffect(() => { if (role !== 'manager' && page === 'settings') setPage('host') }, [role, page])
 
   if (!day.loaded) return <div className="app"><div className="hdr"><span className="brand">Clubhouse</span></div><div className="banner">{day.error ? `Could not load: ${day.error}` : 'Loading service…'}</div></div>
-  if (settings.lockScreen && !unlocked) return <Lock settings={settings} onOpen={() => { setUnlocked(true); try { sessionStorage.setItem('hub.unlocked', '1') } catch { /* off */ } }} />
 
   const serverOf = r => {
     if (r.server_id) return day.servers.find(s => s.id === r.server_id)
@@ -371,20 +369,6 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
           </div>
         </Sheet>
       )}
-    </div>
-  )
-}
-
-function Lock({ settings, onOpen }) {
-  const [pin, setPin] = useState('')
-  const [bad, setBad] = useState(false)
-  const go = async () => { if (await checkManagerPin(pin, settings).catch(() => null)) onOpen(); else { setBad(true); setPin('') } }
-  return (
-    <div className="lock">
-      <h1>Clubhouse</h1>
-      <input className="in pin" type="password" inputMode="numeric" autoFocus value={pin} onChange={e => { setPin(e.target.value.replace(/\D/g, '')); setBad(false) }} onKeyDown={e => e.key === 'Enter' && go()} aria-label="Manager PIN" />
-      <button className="btn" onClick={go}>Unlock</button>
-      {bad && <div>That PIN doesn't match.</div>}
     </div>
   )
 }

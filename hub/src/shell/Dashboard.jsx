@@ -20,6 +20,17 @@ const addDays = (s, n) => ymd(new Date(parse(s).getTime() + n * DAY_MS + 3 * 36e
 const hhmm = t => (t ? fmtTime(String(t).slice(0, 5)) : '')
 const short = t => hhmm(t).replace(' ', '').toLowerCase()
 
+// When the Pi's most recent hourly pull (6 AM to 10 PM, club time) was due, in ms.
+function lastPull(now = new Date()) {
+  const local = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const shift = now - local
+  const due = new Date(local)
+  due.setMinutes(0, 0, 0)
+  if (local.getHours() < 6) { due.setDate(due.getDate() - 1); due.setHours(22) }
+  else if (local.getHours() > 22) due.setHours(22)
+  return due.getTime() + shift
+}
+
 function windLevel(h) {
   if (!h) return 0
   if (h.wind >= WIND_DANGER || (h.gust ?? 0) >= GUST_DANGER) return 2
@@ -238,7 +249,7 @@ function useDay(day, can) {
         ...ev.filter(e => day >= e.start_date && day <= e.end_date).map(e => ({
           id: e.id, name: e.title, sort: e.start_time || '', time: short(e.start_time), room: (e.rooms || []).map(roomName).join(', '), guests: String(e.guest_count || '').trim(),
         })),
-        ...fl.filter(e => day >= e.start && day <= e.end && !ev.some(h => h.title?.trim().toLowerCase() === e.name?.trim().toLowerCase() && day >= h.start_date && day <= h.end_date)).map(e => {
+        ...fl.filter(e => day >= e.start && day <= e.end && !ev.some(h => h.floor_id === e.id || (h.title?.trim().toLowerCase() === e.name?.trim().toLowerCase() && day >= h.start_date && day <= h.end_date))).map(e => {
           const t = ft.find(x => x.layout_id === e.id)
           return { id: 'fp' + e.id, name: e.name, sort: t?.start_time || '', time: short(t?.start_time), room: (e.rooms || []).map(roomName).join(', '), guests: '' }
         }),
@@ -270,8 +281,8 @@ function useDay(day, can) {
         first: tee[0]?.tee_time, last: tee[tee.length - 1]?.tee_time, byHour,
         peak: peakH ? `${peakH.h > 12 ? peakH.h - 12 : peakH.h}${peakH.h >= 12 ? 'pm' : 'am'}` : '',
         sync,
-        // Stale: last ForeTees pull failed, or the last good one is more than a day and a bit old.
-        stale: !!sync && (!sync.ok || Date.now() - Date.parse(sync.started_at) > 26 * 36e5),
+        // Stale: last ForeTees pull failed, or the Pi missed a run. It pulls hourly from 6 AM to 10 PM.
+        stale: !!sync && (!sync.ok || Date.parse(sync.started_at) < lastPull(new Date(Date.now() - 20 * 60000)) - 75 * 60000),
       }
       setD({ events, meals, golf })
     }

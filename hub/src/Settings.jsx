@@ -6,13 +6,10 @@ import { ImportPanel } from './Import.jsx'
 import { WAITING_AREAS } from './Sheets.jsx'
 import { DIET_DEFAULTS } from './lib/rules.js'
 import { res, must } from './lib/supabase.js'
-import { fmtTime } from './lib/time.js'
+import { fmtTime, fmtDate } from './lib/time.js'
 
 const WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const MOL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WD_OPTS = WDL.map((d, i) => ({ value: i, label: d }))
-const MO_OPTS = MOL.map((m, i) => ({ value: i + 1, label: m }))
 
 registerResolver('res-settings', {
   save: e => must(res.from('settings').update({ data: e.data }).eq('id', 1)),
@@ -27,33 +24,21 @@ export function SettingsPage({ ctx, act, onClose }) {
   const [askLeave, setAskLeave] = useState(false)
   const dirty = JSON.stringify(s) !== base
   const [open, setOpen] = useState(null)
-  const [extraWd, setExtraWd] = useState([])
   const [roomLimits, setRoomLimits] = useState(false)
   const set = patch => { setS(x => ({ ...x, ...patch })); setSaved('') }
   const caps = s.caps || {}
   const setCaps = patch => set({ caps: { ...caps, ...patch } })
   const num = v => (v === '' ? null : Math.max(0, parseInt(v, 10) || 0))
 
-  // seasonal: { month: [weekdays] } edited as weekday -> months
-  const seasonal = s.seasonalClosedWeekdays || {}
-  const byWd = {}
-  Object.entries(seasonal).forEach(([m, wds]) => wds.forEach(w => { (byWd[w] = byWd[w] || []).push(Number(m)) }))
-  const setSeasonal = (wd, months) => {
-    const next = {}
-    Object.entries({ ...byWd, [wd]: months }).forEach(([w, ms]) => ms.forEach(m => { (next[m] = next[m] || []).push(Number(w)) }))
-    set({ seasonalClosedWeekdays: next })
-  }
   const save = async () => {
     try { await must(res.from('settings').update({ data: s }).eq('id', 1)); setBase(JSON.stringify(s)); dropLeft(['res-settings']); setSaved('Saved.'); ctx.reloadStatic() } catch (e) { setSaved(e.message); throw e }
   }
   useUnsaved('res-settings', { dirty: () => dirty, save, stash: () => ({ id: 'res-settings', kind: 'res-settings', label: 'Reservations settings', data: s }) })
   const back = () => (dirty ? setAskLeave(true) : onClose())
 
-  const closedWd = s.closedWeekdays || [], closedMo = s.closedMonths || []
-  const seasonalWds = WDL.map((_, i) => i).filter(i => !closedWd.includes(i) && (byWd[i] || extraWd.includes(i)))
+  const closedWd = s.closedWeekdays || [], stretches = s.closedDates || []
   const diet = s.dietaryList?.length ? s.dietaryList : DIET_DEFAULTS
   const areas = s.waitingAreas?.length ? s.waitingAreas : WAITING_AREAS
-  const roster = servers.filter(x => x.active !== false)
   const roomName = k => rooms.find(r => r.key === k)?.name || k
 
   const sections = [
@@ -69,20 +54,11 @@ export function SettingsPage({ ctx, act, onClose }) {
         </div>
       ) },
     { key: 'closed', title: 'Closed days',
-      summary: [closedWd.map(i => WDL[i] + 's').join(', '), closedMo.map(m => MO[m - 1]).join(', '), Object.keys(byWd).length ? 'seasonal closures' : '', (s.roomsClosedByDefault || []).length ? `${(s.roomsClosedByDefault || []).map(roomName).join(', ')} closed unless opened` : ''].filter(Boolean).join(' · ') || 'Open every day',
+      summary: [closedWd.map(i => WDL[i] + 's').join(', '), stretches.length ? `${stretches.length} closed ${stretches.length === 1 ? 'stretch' : 'stretches'}` : '', (s.roomsClosedByDefault || []).length ? `${(s.roomsClosedByDefault || []).map(roomName).join(', ')} closed unless opened` : ''].filter(Boolean).join(' · ') || 'Open every day',
       body: (
         <div className="stack">
-          <div className="grid2">
-            <Field label="Every week"><MultiPick label="Closed every week" value={closedWd} options={WD_OPTS} onChange={v => set({ closedWeekdays: v })} /></Field>
-            <Field label="Whole months"><MultiPick label="Closed whole months" value={closedMo} options={MO_OPTS} onChange={v => set({ closedMonths: v })} /></Field>
-          </div>
-          {seasonalWds.map(i => (
-            <Field key={i} label={`${WDL[i]}s also closed in`}><MultiPick label={`${WDL[i]}s closed in`} value={byWd[i] || []} options={MO_OPTS} onChange={v => setSeasonal(i, v)} /></Field>
-          ))}
-          <select className="in" style={{ maxWidth: 260 }} value="" aria-label="Add a seasonal closure" onChange={e => e.target.value !== '' && setExtraWd([...extraWd, Number(e.target.value)])}>
-            <option value="">Add a seasonal closure</option>
-            {WDL.map((d, i) => (closedWd.includes(i) || byWd[i] || extraWd.includes(i) ? null : <option key={d} value={i}>{d}s</option>))}
-          </select>
+          <Field label="Closed every week"><MultiPick label="Closed every week" value={closedWd} options={WD_OPTS} onChange={v => set({ closedWeekdays: v })} /></Field>
+          <ClosedDates value={stretches} onChange={v => set({ closedDates: v })} />
           <Field label="Rooms closed unless opened for the day"><MultiPick label="Rooms closed by default" value={s.roomsClosedByDefault || []} options={rooms.map(r => ({ value: r.key, label: r.name }))} onChange={v => set({ roomsClosedByDefault: v })} /></Field>
         </div>
       ) },
@@ -119,15 +95,13 @@ export function SettingsPage({ ctx, act, onClose }) {
         </div>
       ) },
     { key: 'approvals', title: 'Approvals',
-      summary: `Parties over ${s.maxParty} need approval · Lock screen ${s.lockScreen ? 'on' : 'off'}`,
+      summary: `Parties over ${s.maxParty} need approval`,
       body: (
         <div className="stack">
           <div className="grid3">
             <Field label="Largest party without approval"><input className="in" type="number" value={s.maxParty} onChange={e => set({ maxParty: num(e.target.value) || 12 })} /></Field>
-            <Field label="Manager PIN"><input className="in" inputMode="numeric" value={s.managerPin} onChange={e => set({ managerPin: e.target.value.replace(/\D/g, '') })} /></Field>
             <Field label="Event requests go to"><input className="in" type="email" value={s.eventRequestEmail} onChange={e => set({ eventRequestEmail: e.target.value })} /></Field>
           </div>
-          <div className="toggle"><span>Lock screen (manager PIN to unlock)</span><Switch on={s.lockScreen} label="Lock screen" onChange={v => set({ lockScreen: v })} /></div>
         </div>
       ) },
     { key: 'lists', title: 'Lists',
@@ -138,9 +112,6 @@ export function SettingsPage({ ctx, act, onClose }) {
           <Field label="Waiting areas"><ListEditor value={areas} onChange={v => set({ waitingAreas: v })} label="waiting area" /></Field>
         </div>
       ) },
-    { key: 'staff', title: 'Staff',
-      summary: roster.length ? `${roster.length} server${roster.length === 1 ? '' : 's'} on the roster` : 'No servers yet',
-      body: <Roster servers={roster} act={act} reload={ctx.reloadStatic} /> },
     { key: 'import', title: 'Member import', summary: 'Clubessential export', body: <ImportPanel bare onDone={() => ctx.reload()} /> },
     { key: 'display', title: 'Display', summary: s.clock24 ? '24-hour clock' : '12-hour clock',
       body: <div className="toggle"><span>24-hour clock</span><Switch on={!!s.clock24} label="24-hour clock" onChange={v => set({ clock24: v })} /></div> },
@@ -171,42 +142,32 @@ export function SettingsPage({ ctx, act, onClose }) {
   )
 }
 
-// The server roster: add, rename, remove. Who's on each day is picked from the main screen.
-const SRV_COLORS = 8
-function Roster({ servers, act, reload }) {
-  const [name, setName] = useState('')
-  const [editing, setEditing] = useState(null)
-  const [err, setErr] = useState('')
-  const initials = n => n.split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase()
-  const add = async () => {
-    const n = name.trim(); if (!n) return
-    try { await act.saveServer(null, { name: n, initials: initials(n), color_idx: servers.length % SRV_COLORS, active: true }); setName(''); reload() } catch (e) { setErr(e.message) }
+// Days or stretches closed for normal service. Events still run on them.
+function ClosedDates({ value, onChange }) {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const add = () => {
+    if (!from) return
+    const end = to && to >= from ? to : from
+    onChange([...value, { from, to: end }].sort((a, b) => a.from.localeCompare(b.from)))
+    setFrom(''); setTo('')
   }
-  const rename = async (s, n) => {
-    n = n.trim(); setEditing(null)
-    if (!n || n === s.name) return
-    try { await act.saveServer(s.id, { name: n, initials: initials(n) }); reload() } catch (e) { setErr(e.message) }
-  }
-  const remove = async s => { try { await act.saveServer(s.id, { active: false }); reload() } catch (e) { setErr(e.message) } }
   return (
-    <div className="stack">
-      <div className="roster">
-        {servers.map(s => (
-          <div key={s.id} className="rosterrow">
-            <span className="srvdot">{s.initials}</span>
-            {editing === s.id
-              ? <input className="in" autoFocus defaultValue={s.name} aria-label={`Rename ${s.name}`} onBlur={e => rename(s, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditing(null) }} />
-              : <button className="rname" onClick={() => setEditing(s.id)}>{s.name}</button>}
-            <button className="x" aria-label={`Remove ${s.name}`} onClick={() => remove(s)}>×</button>
+    <Field label="Closed dates">
+      <div className="stack">
+        {value.map((r, i) => (
+          <div key={r.from + i} className="row" style={{ gap: 8 }}>
+            <span>{fmtDate(r.from)}{r.to !== r.from ? ` to ${fmtDate(r.to)}` : ''}</span>
+            <button className="x" aria-label="Remove closed dates" onClick={() => onChange(value.filter((_, j) => j !== i))}>×</button>
           </div>
         ))}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <input className="in" type="date" style={{ maxWidth: 170 }} aria-label="First closed day" value={from} onChange={e => setFrom(e.target.value)} />
+          <input className="in" type="date" style={{ maxWidth: 170 }} aria-label="Last closed day" min={from || undefined} value={to} onChange={e => setTo(e.target.value)} />
+          <button className="btn" disabled={!from} onClick={add}>Add</button>
+        </div>
       </div>
-      <div className="row" style={{ gap: 6 }}>
-        <input className="in" style={{ maxWidth: 280 }} aria-label="New server name" value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} />
-        <button className="btn" disabled={!name.trim()} onClick={add}>Add server</button>
-      </div>
-      {err && <div className="err">{err}</div>}
-    </div>
+    </Field>
   )
 }
 

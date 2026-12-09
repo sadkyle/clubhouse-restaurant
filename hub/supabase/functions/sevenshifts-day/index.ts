@@ -1,6 +1,7 @@
 // Supabase edge function: sevenshifts-day
 // One day's 7shifts schedule for the hub dashboard. Signed-in hub users only.
-// GET ?date=YYYY-MM-DD -> { shifts: [{ id, start, end, close, bd, roleId, role, dept, name, open }], roles: [{ id, name, dept }] }
+// GET ?date=YYYY-MM-DD -> { shifts: [{ id, start, end, close, bd, roleId, role, dept, name, open, userId }], roles: [{ id, name, dept }] }
+// &sync=1 also puts that day's servers and bartenders on shift in Reservations (reservations.servers by 7shifts id).
 // Times are club-local "HH:MM". Only names, roles and times leave this function (no wages, phones or emails).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -29,6 +30,32 @@ const nextDay = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5
 
 // Roles and names change rarely: keep them for 10 minutes per warm instance.
 let cache: { at: number; roles: any[]; depts: Record<string, string>; users: Record<string, string> } | null = null;
+
+// Reservations' server list follows 7shifts: everyone scheduled as a server or bartender that day is on shift.
+// One-offs added by hand (no 7shifts id) are left alone.
+const SERVICE = /server|bartend/i;
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+async function syncServers(admin: any, day: string, shifts: any[]) {
+  const res = admin.schema("reservations");
+  const people = new Map<number, string>();
+  for (const x of shifts) if (x.userId && SERVICE.test(x.role)) people.set(Number(x.userId), x.name);
+  const { data: have } = await res.from("servers").select("id, ext_id, name, color_idx");
+  const byExt = new Map((have || []).filter((s: any) => s.ext_id).map((s: any) => [Number(s.ext_id), s]));
+  let color = (have || []).length;
+  const ids: string[] = [];
+  for (const [ext, name] of people) {
+    let row: any = byExt.get(ext);
+    if (!row) {
+      const { data } = await res.from("servers").insert({ ext_id: ext, name, initials: initials(name), color_idx: color++ % 8, active: true }).select("id").single();
+      row = data;
+    } else if (row.name !== name) await res.from("servers").update({ name, initials: initials(name) }).eq("id", row.id);
+    if (row?.id) ids.push(row.id);
+  }
+  if (ids.length) await res.from("server_days").upsert(ids.map(server_id => ({ service_date: day, server_id })));
+  // 7shifts people no longer scheduled that day come off.
+  const ext = (have || []).filter((s: any) => s.ext_id && !people.has(Number(s.ext_id))).map((s: any) => s.id);
+  if (ext.length) await res.from("server_days").delete().eq("service_date", day).in("server_id", ext);
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -83,10 +110,11 @@ Deno.serve(async (req) => {
         return {
           id: x.id, start: local(x.start).hm, end: local(x.end).hm, close: !!x.close, bd: !!x.business_decline,
           roleId: String(x.role_id || ""), role: r.name, dept: r.dept, open: !x.user_id,
-          name: x.user_id ? cache!.users[String(x.user_id)] || "Unknown" : "Open shift",
+          name: x.user_id ? cache!.users[String(x.user_id)] || "Unknown" : "Open shift", userId: x.user_id || null,
         };
       })
       .sort((a: any, b: any) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+    if (new URL(req.url).searchParams.get("sync") === "1") await syncServers(admin, day, shifts);
     return json({ shifts, roles: cache.roles });
   } catch (e) {
     return json({ error: (e as Error).message }, 502);

@@ -45,13 +45,11 @@ export function slots(date, meal, st) {
   return out
 }
 
-// Closed days from settings: whole months, weekdays, and weekdays closed only in some months.
+// Closed for normal service: weekly days off, plus closed dates and stretches. Events still run on these days.
 export function closedReason(date, st) {
-  const d = parseYmd(date), month = d.getMonth() + 1, wd = d.getDay()
-  if ((st.closedMonths || []).includes(month)) return 'Club closed this month'
-  if ((st.closedWeekdays || []).includes(wd)) return 'Club closed today'
-  const seasonal = (st.seasonalClosedWeekdays || {})[month] || []
-  if (seasonal.includes(wd)) return 'Club closed today'
+  const wd = parseYmd(date).getDay()
+  if ((st.closedWeekdays || []).includes(wd)) return 'Closed for normal service'
+  if ((st.closedDates || []).some(r => date >= r.from && date <= (r.to || r.from))) return 'Closed for normal service'
   return ''
 }
 

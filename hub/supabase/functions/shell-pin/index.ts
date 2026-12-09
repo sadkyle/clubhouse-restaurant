@@ -24,11 +24,13 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL")!;
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const sh = admin.schema("shell");
+    // Secrets live in the one locked-down table, club.integration_secrets (name, value).
+    const secrets = () => admin.schema("club").from("integration_secrets");
     const b = await req.json().catch(() => ({}));
 
     if (b.action === "pin") {
-      const { data: sec } = await sh.from("secrets").select("key, value");
-      const get = (k: string) => (sec || []).find((s) => s.key === k)?.value;
+      const { data: sec } = await secrets().select("name, value");
+      const get = (k: string) => (sec || []).find((s) => s.name === k)?.value;
       if (!get("pin_hash")) return json({ error: "No host stand PIN is set." }, 400);
       const fail = JSON.parse(get("pin_fail") || '{"n":0,"until":0}');
       if (fail.until > Date.now()) return json({ error: "Too many tries. Wait a few minutes." }, 429);
@@ -36,10 +38,10 @@ Deno.serve(async (req) => {
       if (!ok) {
         const n = fail.n + 1;
         const next = n >= 10 ? { n: 0, until: Date.now() + 5 * 60000 } : { n, until: 0 };
-        await sh.from("secrets").upsert({ key: "pin_fail", value: JSON.stringify(next), updated_at: new Date().toISOString() });
+        await secrets().upsert({ name: "pin_fail", value: JSON.stringify(next), updated_at: new Date().toISOString() });
         return json({ error: "Wrong PIN." }, 401);
       }
-      await sh.from("secrets").upsert({ key: "pin_fail", value: JSON.stringify({ n: 0, until: 0 }), updated_at: new Date().toISOString() });
+      await secrets().upsert({ name: "pin_fail", value: JSON.stringify({ n: 0, until: 0 }), updated_at: new Date().toISOString() });
       const pub = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false } });
       const { data, error } = await pub.auth.signInWithPassword({ email: STAFF_EMAIL, password: get("staff_password")! });
       if (error || !data?.session) return json({ error: error?.message || "Couldn't sign in." }, 500);

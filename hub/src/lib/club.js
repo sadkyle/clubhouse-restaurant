@@ -15,8 +15,10 @@ export function daysOf(ev) {
 
 // outlook: false leaves out Outlook-only items, 'events' keeps the ones tagged Club or Private event,
 // true keeps them all (the calendar filters them itself).
+// Outlook "Club Closed" entries are ignored: closures live in Reservations settings.
+const clubClosed = e => e.source === 'outlook' && /^\s*club\s+closed\b/i.test(e.title || '')
 export async function listEvents(from, to, { outlook = false } = {}) {
-  const rows = await must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))
+  const rows = (await must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))).filter(e => !clubClosed(e))
   if (outlook === true) return rows
   if (outlook === 'events' && rows.some(e => e.source === 'outlook')) {
     const tags = await eventTags().catch(() => ({}))
@@ -48,6 +50,12 @@ export async function linkFloor(eventId, floorId) {
   // One event per plan: a plan moved here leaves the event it was on.
   if (floorId) await must(club.from('events').update({ floor_id: null }).eq('floor_id', floorId).neq('id', eventId))
   await must(club.from('events').update({ floor_id: floorId || null }).eq('id', eventId))
+  if (!floorId) return
+  // The event holds the times. The plan's own times move onto it (when it has none) and the plan's copy goes.
+  const [ev] = await must(club.from('events').select('start_time,end_time').eq('id', eventId))
+  const [t] = await must(club.from('floor_times').select('start_time,end_time').eq('layout_id', floorId))
+  if (t && ev && !ev.start_time && !ev.end_time) await must(club.from('events').update({ start_time: t.start_time, end_time: t.end_time }).eq('id', eventId))
+  if (t) await must(club.from('floor_times').delete().eq('layout_id', floorId))
 }
 // Unlink a function sheet and keep both: the sheets move to a copy of the event. Returns the copy's id.
 export async function splitSheets(eventId) {
