@@ -208,3 +208,31 @@ export function MultiPick({ value, options, onChange, label, none = 'None' }) {
     </div>
   )
 }
+
+// Three-dot menu: a small button that opens a list of actions. items: [{ label, onClick, href, danger }].
+export function DotMenu({ items, label = 'Menu' }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const away = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    const esc = e => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const shown = items.filter(Boolean)
+  if (!shown.length) return null
+  return (
+    <div className="dotmenu" ref={ref}>
+      <button type="button" className="dotbtn" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {open && (
+        <div className="dotlist" role="menu">
+          {shown.map(it => it.href
+            ? <a key={it.label} role="menuitem" className="dotitem" href={it.href} onClick={() => setOpen(false)}>{it.label}</a>
+            : <button key={it.label} type="button" role="menuitem" className={'dotitem' + (it.danger ? ' danger' : '')} onClick={() => { setOpen(false); it.onClick() }}>{it.label}</button>)}
+        </div>
+      )}
+    </div>
+  )
+}

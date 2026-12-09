@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listEvents, sheetDaysIn, diningRooms } from '../lib/club.js'
+import { listEvents, sheetDaysIn, diningRooms, eventTags, isEvent } from '../lib/club.js'
 import { canEdit } from '../lib/access.js'
 import { today, addDays, fmtDate } from '../lib/time.js'
 import { Sheet, ExitApp } from '../ui.jsx'
@@ -41,8 +41,10 @@ function SheetList({ acc, go }) {
     const t = today()
     const [from, to] = range === 'upcoming' ? [t, addDays(t, 400)] : [addDays(t, -400), addDays(t, -1)]
     setEvents(null)
-    listEvents(from, to).then(async ev => {
-      const sd = await sheetDaysIn(ev.map(e => e.id)).catch(() => [])
+    listEvents(from, to, { outlook: true }).then(async all => {
+      const [sd, tags] = await Promise.all([sheetDaysIn(all.map(e => e.id)).catch(() => []), eventTags().catch(() => ({}))])
+      // Outlook items show once tagged Club or Private event, or once they have a sheet.
+      let ev = all.filter(e => e.source !== 'outlook' || isEvent(e, tags) || sd.some(s => s.event_id === e.id))
       if (!live) return
       if (range === 'past') ev = ev.filter(e => e.end_date < t).reverse()
       setEvents(ev); setSheetDays(sd); setErr('')
@@ -117,7 +119,7 @@ function PickEvent({ onClose, onNew, onPick }) {
   const [list, setList] = useState(null)
   useEffect(() => {
     const t = today()
-    listEvents(t, addDays(t, 400)).then(async ev => {
+    listEvents(t, addDays(t, 400), { outlook: 'events' }).then(async ev => {
       const sd = await sheetDaysIn(ev.map(e => e.id)).catch(() => [])
       setList(ev.filter(e => !sd.some(s => s.event_id === e.id)))
     }).catch(() => setList([]))

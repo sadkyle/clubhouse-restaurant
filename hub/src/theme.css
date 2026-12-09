@@ -991,3 +991,12 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .dsetbody { padding: 12px 14px 14px; }
 .roomset + .roomset { border-top: 1px solid #F1E6D6; padding-top: 6px; }
 .roomtime { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 2px 0 6px; color: #6E5440; font-size: .9em; }
+
+/* Three-dot menu */
+.dotmenu { position: relative; flex: none; }
+.dotbtn { border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 8px 6px; border-radius: 6px; cursor: pointer; }
+.dotbtn:hover, .dotbtn[aria-expanded="true"] { background: var(--sand); border-color: var(--line); color: var(--ink); }
+.dotlist { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 190px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(60,40,20,.18); padding: 4px; display: flex; flex-direction: column; }
+.dotitem { display: block; text-align: left; font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; padding: 9px 10px; border-radius: 5px; text-decoration: none; cursor: pointer; }
+.dotitem:hover { background: var(--sand); }
+.dotitem.danger { color: var(--red); }

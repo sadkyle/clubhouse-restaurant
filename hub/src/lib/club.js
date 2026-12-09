@@ -13,30 +13,62 @@ export function daysOf(ev) {
   return out
 }
 
-// outlook: false leaves out Outlook-only items (meetings, time off), 'events' keeps the ones tagged Event,
+// outlook: false leaves out Outlook-only items, 'events' keeps the ones tagged Club or Private event,
 // true keeps them all (the calendar filters them itself).
 export async function listEvents(from, to, { outlook = false } = {}) {
   const rows = await must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))
   if (outlook === true) return rows
   if (outlook === 'events' && rows.some(e => e.source === 'outlook')) {
-    const tags = await outlookTags().catch(() => ({}))
-    return rows.filter(e => e.source !== 'outlook' || tagOf(e, tags) === 'event')
+    const tags = await eventTags().catch(() => ({}))
+    return rows.filter(e => isEvent(e, tags))
   }
   return rows.filter(e => e.source !== 'outlook')
 }
 
-// Hub tags for Outlook items: { key: tag }. A recurring item is tagged by its series.
-export const TAGS = [['event', 'Event'], ['meeting', 'Meeting'], ['timeoff', 'Time off'], ['personal', 'Personal']]
-export const tagKey = e => e.outlook_series || e.outlook_id
-export const tagOf = (e, tags) => (e.source === 'outlook' ? tags[tagKey(e)] || '' : 'event')
-export async function outlookTags() {
-  const rows = await must(club.from('outlook_tags').select('key,tag'))
+// Tags on any calendar event: { key: tag }. An Outlook series is tagged once for all its dates.
+export const TAGS = [['club', 'Club event'], ['private', 'Private event'], ['meeting', 'Meeting']]
+export const tagKey = e => e.outlook_series || e.outlook_id || e.id
+export const tagOf = (e, tags) => tags[tagKey(e)] || ''
+// Counts as an event (dashboard, Function Sheets): hub events unless tagged Meeting, Outlook items once tagged Club or Private.
+export const isEvent = (e, tags) => {
+  const t = tagOf(e, tags)
+  return e.source === 'outlook' ? t === 'club' || t === 'private' : t !== 'meeting'
+}
+export async function eventTags() {
+  const rows = await must(club.from('event_tags').select('key,tag'))
   return Object.fromEntries(rows.map(r => [r.key, r.tag]))
 }
-export async function setOutlookTag(key, tag) {
-  if (!tag) { await must(club.from('outlook_tags').delete().eq('key', key)); return }
-  await must(club.from('outlook_tags').upsert({ key, tag, updated_at: new Date().toISOString() }, { onConflict: 'key' }))
+export async function setEventTag(key, tag) {
+  if (!tag) { await must(club.from('event_tags').delete().eq('key', key)); return }
+  await must(club.from('event_tags').upsert({ key, tag, updated_at: new Date().toISOString() }, { onConflict: 'key' }))
 }
+
+// Floor plan links (club.events.floor_id = a T's Tables layout id).
+export async function linkFloor(eventId, floorId) {
+  // One event per plan: a plan moved here leaves the event it was on.
+  if (floorId) await must(club.from('events').update({ floor_id: null }).eq('floor_id', floorId).neq('id', eventId))
+  await must(club.from('events').update({ floor_id: floorId || null }).eq('id', eventId))
+}
+// Unlink a function sheet and keep both: the sheets move to a copy of the event. Returns the copy's id.
+export async function splitSheets(eventId) {
+  const { data, error } = await club.rpc('split_sheets', { p_event: eventId })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+// T's Tables addresses. open: a linked plan. create: a new plan filled in from the event.
+export function floorUrl(ev, rooms = []) {
+  if (ev.floor_id) return `/floorplans/?open=${encodeURIComponent(ev.floor_id)}`
+  const q = new URLSearchParams({ new: '1', event: ev.id, name: ev.title || '', date: ev.start_date || '' })
+  if (ev.end_date && ev.end_date !== ev.start_date) q.set('end', ev.end_date)
+  if (ev.start_time) q.set('start', String(ev.start_time).slice(0, 5))
+  if (ev.end_time) q.set('until', String(ev.end_time).slice(0, 5))
+  if (ev.host) q.set('host', ev.host)
+  const rk = (ev.rooms || []).filter(k => !rooms.length || rooms.some(r => r.key === k))
+  if (rk.length) q.set('rooms', rk.join(','))
+  return `/floorplans/?${q}`
+}
+
 export async function getEvent(id) {
   const rows = await must(club.from('events').select('*').eq('id', id).limit(1))
   return rows[0] || null

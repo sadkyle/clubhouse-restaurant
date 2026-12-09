@@ -140,7 +140,7 @@ export function SheetEditor({ acc, go, eventId }) {
       {modal === 'more' && (
         <Sheet title="More" onClose={close}>
           <div className="stack">
-            <button className="btn big" onClick={() => setModal('event')}>Event details</button>
+            {ev.source !== 'outlook' && <button className="btn big" onClick={() => setModal('event')}>Event details</button>}
             <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>
             <button className="btn big" onClick={async () => { close(); download(await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title }), fileName(`${ev.title} ${day}`) + '.docx') }}>Word</button>
             <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print or PDF</button>

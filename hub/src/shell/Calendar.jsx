@@ -1,25 +1,20 @@
 import { sb } from '../lib/supabase.js'
 import { useEffect, useMemo, useState } from 'react'
-import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime, outlookTags, setOutlookTag, tagOf, tagKey, TAGS } from '../lib/club.js'
+import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime, eventTags, tagOf, floorUrl } from '../lib/club.js'
 import { canUse, canEdit } from '../lib/access.js'
 import { today, parseYmd, ymd, addDays, fmtDate, fmtTime, fromMin, toMin } from '../lib/time.js'
 import { EventSheet } from './EventSheet.jsx'
-import { ExitApp, Sheet, Field, useLocal } from '../ui.jsx'
+import { TagSheet, LinkFloorSheet, LinkEventSheet, LinkSettings } from './CalMenus.jsx'
+import { ExitApp, Sheet, Field, useLocal, DotMenu } from '../ui.jsx'
 import { TimeField } from '../Wheel.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const SHOWS = [['all', 'Everything'], ['club', 'Club events'], ['private', 'Private events'], ['meeting', 'Meetings']]
 
-// What the Show dropdown keeps. Untagged Outlook items count as events until someone tags them.
-const SHOWS = [['all', 'Everything'], ['events', 'Events'], ['meeting', 'Meetings'], ['timeoff', 'Time off'], ['personal', 'Personal']]
-function shows(show, tag) {
-  if (show === 'all') return tag !== 'personal'
-  if (show === 'events') return tag === 'event' || tag === ''
-  return tag === show
-}
-
-// Club Calendar: every hub event, T's floor plan events and the Outlook club calendar. Tap a day for its events and links.
+// Club Calendar: hub events, the Outlook club calendar, and T's floor plans. A floor plan linked to an event
+// folds into that event's card. Every card shows the basics; everything else is in its ⋯ menu.
 export function CalendarPage({ acc, go }) {
   const [month, setMonth] = useState(() => today().slice(0, 7))
   const [day, setDay] = useState(today())
@@ -30,9 +25,10 @@ export function CalendarPage({ acc, go }) {
   const [edit, setEdit] = useState(null)   // { event } | { date }
   const [times, setTimes] = useState([])   // floor plan event times
   const [timeFor, setTimeFor] = useState(null) // floor plan event being timed
+  const [open, setOpen] = useState(null)   // { kind: 'tag' | 'floor' | 'event' | 'settings', ev | fp }
   const [err, setErr] = useState('')
   const [ftLists, setFtLists] = useState({}) // ForeTees event id -> { parties, covers }
-  const [tags, setTags] = useState({})       // Outlook tag key -> tag
+  const [tags, setTags] = useState({})
   const [show, setShow] = useLocal(`hub.cal.show.${acc.me?.id || 'guest'}`, 'all')
   const editor = canEdit(acc.me, acc.tools, 'calendar') || canEdit(acc.me, acc.tools, 'function-sheets')
   const can = k => canUse(acc.me, acc.tools, k)
@@ -42,7 +38,7 @@ export function CalendarPage({ acc, go }) {
   const cells = useMemo(() => Array.from({ length: 42 }, (_, i) => addDays(gridStart, i)), [gridStart])
   const load = async () => {
     try {
-      const [ev, fl, tg] = await Promise.all([listEvents(cells[0], cells[41], { outlook: true }), floorEvents(), outlookTags().catch(() => ({}))])
+      const [ev, fl, tg] = await Promise.all([listEvents(cells[0], cells[41], { outlook: true }), floorEvents(), eventTags().catch(() => ({}))])
       setEvents(ev); setFloors(fl); setTags(tg)
       floorTimes().then(setTimes).catch(() => setTimes([]))
       setSheetDays(await sheetDaysIn(ev.map(e => e.id)).catch(() => []))
@@ -59,25 +55,43 @@ export function CalendarPage({ acc, go }) {
   useEffect(() => { load() }, [month]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { diningRooms().then(setRooms).catch(() => {}) }, [])
 
+  const showing = SHOWS.some(s => s[0] === show) ? show : 'all'
+  const linked = useMemo(() => new Set(events.map(e => e.floor_id).filter(Boolean)), [events])
   const roomName = k => rooms.find(r => r.key === k)?.name || k
-  const showing = editor || show !== 'personal' ? show : 'all'
+  const floorOf = e => floors.find(f => f.id === e.floor_id)
   const on = d => ({
-    hub: events.filter(e => d >= e.start_date && d <= e.end_date && shows(showing, tagOf(e, tags))),
-    fp: showing === 'all' || showing === 'events' ? floors.filter(e => d >= e.start && d <= e.end) : [],
+    hub: events.filter(e => d >= e.start_date && d <= e.end_date && (showing === 'all' || tagOf(e, tags) === showing))
+      .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || '')),
+    fp: showing === 'all' ? floors.filter(e => d >= e.start && d <= e.end && !linked.has(e.id)) : [],
   })
-  const retag = async (e, tag) => {
-    const k = tagKey(e)
-    setTags(t => { const n = { ...t }; if (tag) n[k] = tag; else delete n[k]; return n })
-    try { await setOutlookTag(k, tag); setErr('') } catch (x) { setErr(x.message); outlookTags().then(setTags).catch(() => {}) }
-  }
   const shift = n => { const d = parseYmd(first); d.setMonth(d.getMonth() + n); setMonth(ymd(d).slice(0, 7)) }
   const [y, m] = month.split('-').map(Number)
   const sel = on(day)
-  sel.hub.sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''))
-  const hasSheet = (id, d) => sheetDays.some(s => s.event_id === id && s.day === d)
+  const hasSheet = (id, d) => sheetDays.some(s => s.event_id === id && (!d || s.day === d))
   const hhmm = t => (t ? fmtTime(String(t).slice(0, 5)) : '')
   const span = (a, b) => (a && b ? `${hhmm(a)} to ${hhmm(b)}` : 'All day')
   const fpTime = id => times.find(t => t.layout_id === id)
+  const done = () => { setOpen(null); load() }
+
+  const eventMenu = e => {
+    const fpl = floorOf(e)
+    const outlook = e.source === 'outlook'
+    return [
+      editor && { label: 'Change tag', onClick: () => setOpen({ kind: 'tag', ev: e }) },
+      can('function-sheets') && (hasSheet(e.id, day) || editor) && { label: hasSheet(e.id, day) ? 'Open function sheet' : 'Create function sheet', onClick: () => go(`/function-sheets/${e.id}?day=${day}`) },
+      can('floorplans') && (fpl || editor) && { label: fpl ? 'Open floor plan' : 'Create floor plan', href: floorUrl(fpl ? e : { ...e, floor_id: null }, rooms) },
+      editor && can('floorplans') && { label: 'Link floor plan', onClick: () => setOpen({ kind: 'floor', ev: e }) },
+      can('reservations') && { label: e.ft_event_id ? 'Reservation list' : 'Reservations', href: `/reservations/?date=${day}` },
+      editor && !outlook && { label: 'Edit event', onClick: () => setEdit({ event: e }) },
+      editor && (fpl || hasSheet(e.id)) && { label: 'Settings', onClick: () => setOpen({ kind: 'settings', ev: e }) },
+    ]
+  }
+  const floorMenu = f => [
+    can('floorplans') && { label: 'Open floor plan', href: `/floorplans/?open=${encodeURIComponent(f.id)}` },
+    editor && { label: 'Link to event', onClick: () => setOpen({ kind: 'event', fp: f }) },
+    editor && { label: 'Times', onClick: () => setTimeFor(f) },
+    can('reservations') && { label: 'Reservations', href: `/reservations/?date=${day}` },
+  ]
 
   return (
     <div className="shell">
@@ -93,7 +107,7 @@ export function CalendarPage({ acc, go }) {
         <button className="hbtn today" onClick={() => { setMonth(today().slice(0, 7)); setDay(today()) }}>Today</button>
         <span className="grow" />
         <select className="hbtn calshow" value={showing} onChange={e => setShow(e.target.value)} aria-label="Show">
-          {SHOWS.filter(([k]) => k !== 'personal' || editor).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          {SHOWS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         {editor && <button className="hbtn" onClick={() => setEdit({ date: day })}>+ Event</button>}
       </header>
@@ -121,73 +135,47 @@ export function CalendarPage({ acc, go }) {
         <aside className="cday">
           <h2>{fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
           {!sel.hub.length && !sel.fp.length && <p className="cdempty">No events</p>}
-          {sel.hub.map(e => e.source === 'outlook' ? (() => {
-            const tag = tagOf(e, tags)
+          {sel.hub.map(e => {
+            const place = e.rooms?.length ? e.rooms.map(roomName).join(', ') : e.outlook_location
             return (
-              <div key={e.id} className="cevent olev">
+              <div key={e.id} className={'cevent' + (e.source === 'outlook' ? ' olev' : '')}>
                 <div className="cehead">
                   <b>{e.title}</b>
-                  {editor
-                    ? <select className="in sm oltag" value={tag} onChange={x => retag(e, x.target.value)} aria-label="Tag">
-                        <option value="">Untagged</option>
-                        {TAGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                      </select>
-                    : tag && <span className="chip">{TAGS.find(t => t[0] === tag)?.[1]}</span>}
+                  <DotMenu label={`${e.title} menu`} items={eventMenu(e)} />
                 </div>
                 <div className="cemeta">
                   {e.start_date !== e.end_date && <span>{fmtDate(e.start_date)} to {fmtDate(e.end_date)}</span>}
                   <span>{span(e.start_time, e.end_time)}</span>
-                  {e.outlook_location && <span>{e.outlook_location}</span>}
+                  {place && <span>{place}</span>}
+                  {e.ft_event_id && ftLists[e.ft_event_id]
+                    ? <span>{ftLists[e.ft_event_id].parties} {ftLists[e.ft_event_id].parties === 1 ? 'party' : 'parties'} · {ftLists[e.ft_event_id].covers} covers</span>
+                    : e.guest_count && <span>{e.guest_count} guests</span>}
                 </div>
-                {tag === 'event' && (can('function-sheets') || can('reservations')) && (
-                  <div className="celinks">
-                    {can('function-sheets') && (hasSheet(e.id, day) || editor) && <button className="btn sm" onClick={() => go(`/function-sheets/${e.id}?day=${day}`)}>{hasSheet(e.id, day) ? 'Function sheet' : 'Start function sheet'}</button>}
-                    {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
-                  </div>
-                )}
               </div>
             )
-          })() : (
-            <div key={e.id} className="cevent">
-              <div className="cehead">
-                <b>{e.title}</b>
-                {editor && <button className="linkbtn" onClick={() => setEdit({ event: e })}>Edit</button>}
-              </div>
-              <div className="cemeta">
-                {e.start_date !== e.end_date && <span>{fmtDate(e.start_date)} to {fmtDate(e.end_date)}</span>}
-                <span>{span(e.start_time, e.end_time)}</span>
-                {!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}
-                {e.ft_event_id && ftLists[e.ft_event_id]
-                  ? <span>{ftLists[e.ft_event_id].parties} {ftLists[e.ft_event_id].parties === 1 ? 'party' : 'parties'} · {ftLists[e.ft_event_id].covers} covers</span>
-                  : e.guest_count && <span>{e.guest_count} guests</span>}
-              </div>
-              <div className="celinks">
-                {can('function-sheets') && (hasSheet(e.id, day) || editor) && <button className="btn sm" onClick={() => go(`/function-sheets/${e.id}?day=${day}`)}>{hasSheet(e.id, day) ? 'Function sheet' : 'Start function sheet'}</button>}
-                {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>{e.ft_event_id ? 'Reservation list' : 'Reservations'}</a>}
-                {can('floorplans') && sel.fp.length > 0 && <a className="btn sm" href="/floorplans/">Floor plans</a>}
-              </div>
-            </div>
-          ))}
+          })}
           {sel.fp.map(e => (
             <div key={e.id} className="cevent fpev">
-              <div className="cehead"><b>{e.name}</b><span className="chip brass">Floor plan</span></div>
+              <div className="cehead">
+                <b>{e.name}</b>
+                <DotMenu label={`${e.name} menu`} items={floorMenu(e)} />
+              </div>
               <div className="cemeta">
                 <span>{span(fpTime(e.id)?.start_time, fpTime(e.id)?.end_time)}</span>
                 {!!e.rooms.length && <span>{e.rooms.map(roomName).join(', ')}</span>}
-              </div>
-              <div className="celinks">
-                {editor && <button className="btn sm" onClick={() => setTimeFor(e)}>Times</button>}
-                {can('floorplans') && <a className="btn sm" href="/floorplans/">Open in Floor Plans</a>}
-                {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
               </div>
             </div>
           ))}
           {!sel.hub.length && !sel.fp.length && can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
         </aside>
       </main>
-      {edit && <EventSheet event={edit.event} date={edit.date || day} rooms={rooms} onClose={() => setEdit(null)}
+      {edit && <EventSheet event={edit.event} date={edit.date || day} rooms={rooms} floorName={edit.event && floorOf(edit.event)?.name} onClose={() => setEdit(null)}
         onSaved={() => { setEdit(null); load() }} onDeleted={() => { setEdit(null); load() }} />}
       {timeFor && <FloorTimes ev={timeFor} cur={fpTime(timeFor.id)} onClose={() => setTimeFor(null)} onSaved={() => { setTimeFor(null); floorTimes().then(setTimes).catch(() => {}) }} />}
+      {open?.kind === 'tag' && <TagSheet ev={open.ev} cur={tagOf(open.ev, tags)} onClose={() => setOpen(null)} onDone={done} />}
+      {open?.kind === 'floor' && <LinkFloorSheet ev={open.ev} floors={floors} events={events} onClose={() => setOpen(null)} onDone={done} />}
+      {open?.kind === 'event' && <LinkEventSheet fp={open.fp} events={events} floors={floors} time={fpTime(open.fp.id)} onClose={() => setOpen(null)} onDone={done} />}
+      {open?.kind === 'settings' && <LinkSettings ev={open.ev} floorName={floorOf(open.ev)?.name || ''} hasSheet={hasSheet(open.ev.id)} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   )
 }
