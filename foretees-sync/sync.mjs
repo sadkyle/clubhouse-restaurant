@@ -89,6 +89,22 @@ async function golf(ctx) {
   log(signed ? 'golf: signed in' : 'golf: no sign in box, using the saved session')
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
   if (CHECK) await shot(page, 'golf-2-landing')
+  // Admin logins land on the Super Admin Menu: press its Golf button to get to the pro shop side.
+  for (const f of page.frames()) {
+    const went = await f.evaluate(() => {
+      const fm = [...document.forms].find(x => x.activity_name?.value === 'Golf')
+      if (!fm) return false
+      fm.submit()
+      return true
+    }).catch(() => false)
+    if (went) {
+      log('golf: opened Golf from the admin menu')
+      await page.waitForLoadState('domcontentloaded').catch(() => {})
+      await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+      if (CHECK) await shot(page, 'golf-3-proshop')
+      break
+    }
+  }
   const findExport = async tries => {
     for (let i = 0; i < tries; i++) {
       for (const f of page.frames()) {
