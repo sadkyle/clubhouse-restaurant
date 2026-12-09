@@ -216,6 +216,26 @@ async function dining(ctx) {
     return route.fulfill({ response: resp })
   })
   const base = DINING_URL.replace(/#.*$/, '')
+  // Admin logins only get dining after pressing Dining Admin on the Super Admin Menu (golf is its own side).
+  await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' })
+  await signIn(page, 'dining')
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  for (const f of page.frames()) {
+    const went = await f.evaluate(() => {
+      const fm = [...document.forms].find(x => x.todo?.value === 'dining2')
+      if (!fm) return false
+      fm.target = '_top'
+      fm.submit()
+      return true
+    }).catch(() => false)
+    if (went) {
+      log('dining: opened Dining Admin from the admin menu')
+      await sleep(3000)
+      await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+      break
+    }
+  }
+  if (CHECK) await shot(page, 'dining-1-admin')
   await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
   if (await signIn(page, 'dining')) {
     await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
