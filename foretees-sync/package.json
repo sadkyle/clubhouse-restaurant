@@ -2,7 +2,7 @@
   "name": "foretees-sync",
   "private": true,
   "type": "module",
-  "description": "Daily ForeTees pull for the Applebrook hub (runs on the Pi)",
-  "scripts": { "sync": "xvfb-run -a node sync.mjs", "check": "xvfb-run -a node sync.mjs --check" },
+  "description": "Hourly ForeTees pull for the Applebrook hub (Pi or Windows)",
+  "scripts": { "sync": "xvfb-run -a node sync.mjs", "check": "xvfb-run -a node sync.mjs --check", "sync:win": "node sync.mjs", "check:win": "node sync.mjs --check" },
   "dependencies": { "playwright-core": "1.49.1" }
 }

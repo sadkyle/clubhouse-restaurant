@@ -1,5 +1,5 @@
-// ForeTees daily pull, run on the Pi at 9am by a systemd timer.
-// Opens a real Chromium window (on a virtual screen), signs in to ForeTees with the saved login,
+// ForeTees pull, run hourly 6am to 10pm: on the Pi by a systemd timer, on Windows by Task Scheduler.
+// Opens a real Chrome (virtual screen on the Pi; headless or off-screen on Windows), signs in to ForeTees with the saved login,
 // pulls the next DAYS days of golf tee times and dining reservations and events, and posts them to the hub.
 // Phones, emails and birthdays are stripped here and never leave the Pi.
 //
@@ -8,6 +8,7 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { platform } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -20,7 +21,10 @@ const DINING_URL = E.DINING_URL || 'https://app.foretees.com/dining_applebrookgc
 const INGEST_URL = E.INGEST_URL || 'https://rwwequdlmndyitlsyhjb.supabase.co/functions/v1/foretees-ingest'
 const PROFILE = E.PROFILE_DIR || join(HERE, 'profile')
 const LOGS = join(HERE, 'logs')
-const CHROME = E.CHROMIUM || ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => existsSync(p))
+const WIN = platform() === 'win32'
+const CHROME = E.CHROMIUM || (WIN
+  ? [E.PROGRAMFILES, E['PROGRAMFILES(X86)'], E.LOCALAPPDATA].filter(Boolean).map(d => join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+  : ['/usr/bin/chromium', '/usr/bin/chromium-browser']).find(p => existsSync(p))
 
 function loadEnv(p) {
   if (!existsSync(p)) return
@@ -203,11 +207,12 @@ async function dining(ctx) {
 
 async function main() {
   if (!E.SYNC_KEY) throw Object.assign(new Error('SYNC_KEY missing from .env'), { step: 'setup' })
-  if (!CHROME) throw Object.assign(new Error('Chromium not found (apt install chromium)'), { step: 'setup' })
+  if (!CHROME) throw Object.assign(new Error(WIN ? 'Chrome not found' : 'Chromium not found (apt install chromium)'), { step: 'setup' })
   log(`pulling ${FROM} to ${TO}`)
   const ctx = await chromium.launchPersistentContext(PROFILE, {
     executablePath: CHROME, headless: E.HEADLESS === '1', viewport: { width: 1280, height: 900 },
-    args: ['--no-first-run', '--disable-dev-shm-usage'],
+    // On Windows with a visible window, park it off-screen so it never shows up while someone's working.
+    args: ['--no-first-run', '--disable-dev-shm-usage', ...(WIN && E.HEADLESS !== '1' ? ['--window-position=-32000,-32000'] : [])],
   })
   let step = 'golf'
   try {
