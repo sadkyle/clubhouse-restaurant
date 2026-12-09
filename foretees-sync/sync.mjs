@@ -81,23 +81,38 @@ async function signIn(page, label) {
 // Golf: Reports > Tee Time Export, every day of the range, read straight from the report table.
 async function golf(ctx) {
   const page = await ctx.newPage()
-  // Start at the staff sign-in page; going straight to the pro shop page without a session gets "Access Error".
+  // Start at the staff sign-in page and let ForeTees land wherever it goes after sign in.
+  // Jumping to a pro shop page directly gets "Access Error" (no session) or "Unexpected Condition".
   await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' })
-  await signIn(page, 'golf')
-  await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
-  if (/access error/i.test(await page.locator('body').innerText().catch(() => ''))) {
-    await shot(page, 'golf-signin'); throw new Error('golf: ForeTees did not keep the sign in (check the login in .env)')
-  }
+  if (CHECK) await shot(page, 'golf-1-login')
+  const signed = await signIn(page, 'golf')
+  log(signed ? 'golf: signed in' : 'golf: no sign in box, using the saved session')
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
-  let href = null
-  for (let i = 0; i < 10 && !href; i++) {
-    for (const f of page.frames()) {
-      href = await f.evaluate(() => [...document.querySelectorAll('a')].find(a => a.innerText.trim() === 'Tee Time Export')?.href || null).catch(() => null)
-      if (href) break
+  if (CHECK) await shot(page, 'golf-2-landing')
+  const findExport = async tries => {
+    for (let i = 0; i < tries; i++) {
+      for (const f of page.frames()) {
+        const h = await f.evaluate(() => [...document.querySelectorAll('a')].find(a => /tee\s*time\s*export/i.test(a.innerText))?.href || null).catch(() => null)
+        if (h) return h
+      }
+      await sleep(1000)
     }
-    if (!href) await sleep(1000)
+    return null
   }
-  if (!href) { await shot(page, 'golf-menu'); throw new Error('golf: could not find Tee Time Export in the menu') }
+  let href = await findExport(10)
+  // Not on the landing page: try the pro shop menu pages.
+  for (const url of [GOLF_URL, 'https://app.foretees.com/v5/servlet/Proshop_maintop']) {
+    if (href) break
+    await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {})
+    await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+    href = await findExport(5)
+  }
+  if (!href) {
+    await shot(page, 'golf-menu')
+    const text = await page.locator('body').innerText().catch(() => '')
+    if (/access error|log in before/i.test(text)) throw new Error('golf: ForeTees did not keep the sign in (check the login in .env)')
+    throw new Error('golf: could not find Tee Time Export in the menu')
+  }
   await page.goto(href, { waitUntil: 'domcontentloaded' })
   const ok = await page.evaluate(([from, to]) => {
     const fm = [...document.forms].find(f => f.start_date && f.end_date)
