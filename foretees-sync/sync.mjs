@@ -192,19 +192,22 @@ async function dining(ctx) {
     const req = route.request()
     let cmds
     try { cmds = JSON.parse(req.postData() || '') } catch { return route.continue() }
-    const i = Array.isArray(cmds) ? cmds.findIndex(c => c?.command === 'diningReservation') : -1
+    let i = Array.isArray(cmds) ? cmds.findIndex(c => c?.command === 'diningReservation') : -1
     if (i < 0 || marked) return route.continue()
     marked = true
-    cmds[i] = {
+    // Ask for only what the hub needs (reservations and events). The page's own batch also reads
+    // things like Guest Type records, which some logins can't, and one refusal fails the whole batch.
+    const keep = (cmds[i].include_fields || []).filter(f => !/guest_?type/i.test(f))
+    cmds = [{
       ...cmds[i], limit: 5000, limit_offset: 0, row_count: true,
       filter: [
         { field: 'dateTime', operator: 'GREATER_OR_EQUAL', values: [`${FROM} 00:00:00`] },
         { field: 'dateTime', operator: 'LESS_THAN', values: [`${AFTER} 00:00:00`] },
       ],
       order_by: ['dateTime:ASC'],
-      include_fields: [...new Set([...(cmds[i].include_fields || []), 'eventName', 'locationName', 'details', 'diningReservationDetail.member'])],
-    }
-    cmds.push({ command: 'diningEvent', filter: [{ field: 'date', operator: 'GREATER_OR_EQUAL', values: [FROM] }, { field: 'date', operator: 'LESS_OR_EQUAL', values: [TO] }] })
+      include_fields: [...new Set([...keep, 'eventName', 'locationName', 'details', 'diningReservationDetail.member'])],
+    }, { command: 'diningEvent', filter: [{ field: 'date', operator: 'GREATER_OR_EQUAL', values: [FROM] }, { field: 'date', operator: 'LESS_OR_EQUAL', values: [TO] }] }]
+    i = 0
     const resp = await route.fetch({ postData: JSON.stringify(cmds) })
     try {
       const j = await resp.json()
@@ -223,7 +226,10 @@ async function dining(ctx) {
   await page.close()
   if (!got) throw new Error('dining: the reservations list never loaded')
   if (got.error) throw new Error(`dining: ${got.error}`)
-  if (got.j?.success === false) throw new Error(`dining: ForeTees said ${got.j.error || 'no'}`)
+  // A refusal on one part still returns the others; only stop when the reservations themselves are missing.
+  if (got.j?.success === false && !Array.isArray(got.j.results?.[got.resIdx]) && !Array.isArray(got.j.results?.[got.resIdx]?.results)) {
+    throw new Error(`dining: ForeTees said ${got.j.error || 'no'}`)
+  }
   const pick = x => (Array.isArray(x) ? x : Array.isArray(x?.results) ? x.results : [])
   const raw = pick(got.j.results?.[got.resIdx])
   const events = pick(got.j.results?.[got.evIdx])
