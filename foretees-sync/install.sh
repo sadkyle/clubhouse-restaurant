@@ -10,10 +10,17 @@ cd "$DIR"
 npm install --omit=dev --no-audit --no-fund
 if [ ! -f .env ]; then cp .env.example .env; fi
 if ! grep -q '^FT_USER=.\+' .env; then
-  read -rp "ForeTees username: " U
-  read -rsp "ForeTees password: " P; echo
+  read -rp "ForeTees pro shop username: " U
+  read -rsp "ForeTees pro shop password: " P; echo
   grep -v '^FT_USER=\|^FT_PASS=' .env > .env.tmp || true
   { printf 'FT_USER=%s\n' "$U"; printf 'FT_PASS=%s\n' "$P"; cat .env.tmp; } > .env
+  rm -f .env.tmp
+fi
+if ! grep -q '^DINING_USER=.\+' .env; then
+  read -rp "ForeTees dining username: " U
+  read -rsp "ForeTees dining password: " P; echo
+  grep -v '^DINING_USER=\|^DINING_PASS=' .env > .env.tmp || true
+  { printf 'DINING_USER=%s\n' "$U"; printf 'DINING_PASS=%s\n' "$P"; cat .env.tmp; } > .env
   rm -f .env.tmp
 fi
 chmod 600 .env
