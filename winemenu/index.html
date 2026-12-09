@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wine Menu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,wght@0,400;0,600;1,400&family=Cinzel:wght@400;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Italiana&family=Josefin+Sans:wght@300;400;600&family=Jost:wght@300;400;500&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Marcellus&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Cinzel+Decorative:wght@400;700&family=Forum&family=Gilda+Display&family=Bellefair&family=Poiret+One&family=Limelight&family=Petit+Formal+Script&family=Cormorant+Upright:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/preview.css">
+</head>
+<body>
+<header class="bar">
+  <button id="hubExit" class="hubexit" type="button">Exit</button>
+  <button id="menuBtn" class="icon hidden" type="button" aria-label="Main menu" aria-expanded="false">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <h1>Wine Menu</h1>
+  <div id="searchBox" class="searchbox hidden">
+    <input id="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
+    <div id="searchPop" class="pop hidden">
+      <span id="sCount"></span>
+      <button id="sPrev" class="step" type="button" aria-label="Previous match">&uarr;</button>
+      <button id="sNext" class="step" type="button" aria-label="Next match">&darr;</button>
+      <label class="chk"><input type="checkbox" id="sSmart"> Smart search</label>
+    </div>
+  </div>
+  <div class="bar-right">
+    <div id="modeSeg" class="modebox hidden">
+      <div class="seg" role="group" aria-label="Mode">
+        <button type="button" data-mode="edit" class="on">Edit</button>
+        <button type="button" data-mode="rearrange">Rearrange</button>
+      </div>
+      <button type="button" id="modeHelp" class="qbtn" aria-label="Help" aria-expanded="false">?</button>
+      <p id="modeHint" class="mode-hint hidden">Drag to move. Double-click a heading to move its whole section.</p>
+    </div>
+    <div id="syncBox" class="syncbox hidden">
+    <button id="syncBtn" class="icon" type="button" aria-label="Sync">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M21 21v-5h-5"/></svg>
+    </button>
+    <span id="syncAgo" class="sync-ago"></span>
+    </div>
+    <button id="undoBtn" class="icon hidden" type="button" aria-label="Undo" disabled>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+    </button>
+    <button id="redoBtn" class="icon hidden" type="button" aria-label="Redo" disabled>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+    </button>
+    <button id="warnBtn" class="warn hidden" type="button" aria-label="Warnings" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <span id="warnCount">0</span>
+    </button>
+  </div>
+</header>
+<div id="offBar" class="offbar hidden" role="status"></div>
+
+<aside id="side" class="hidden" aria-label="Main menu">
+  <p class="side-h">View</p>
+  <button class="side-item" type="button" data-view="preview">Page preview</button>
+  <button class="side-item" type="button" data-view="outline">Outline (legacy)</button>
+
+  <details class="side-sec">
+    <summary>Contents</summary>
+    <ul id="toc" class="toc"></ul>
+  </details>
+
+  <p class="side-h">Tools</p>
+  <button id="mPrint" class="side-item" type="button"><span>Print</span> <span id="printInfo" class="count"></span></button>
+  <button id="mMargins" class="side-item" type="button">Page setup</button>
+  <button id="mPages" class="side-item" type="button">Reorder pages</button>
+  <button id="mPublish" class="side-item" type="button">Publish</button>
+  <button id="mAddHeading" class="side-item" type="button">Add heading</button>
+  <button class="side-item" type="button" data-view="add">Add wines</button>
+  <button class="side-item" type="button" data-view="unlisted">Not on list <span id="ulBadge" class="badge hidden"></span></button>
+  <button id="mFonts" class="side-item" type="button">Fonts and spacing</button>
+  <label class="chk side-chk"><input type="checkbox" id="mPlain"> Plain text</label>
+  <label class="side-lbl">Nearly empty page is under
+    <select id="mThr">
+      <option value="0.25">A quarter of the sheet</option>
+      <option value="0.3333">A third of the sheet</option>
+      <option value="0.5">Half the sheet</option>
+    </select>
+  </label>
+  <button id="signOut" class="side-item" type="button">Sign out</button>
+  <p id="ver" class="ver"></p>
+</aside>
+<div id="scrim" class="scrim hidden"></div>
+
+<main id="stage">
+  <form id="login" class="card narrow">
+    <h2>Sign in</h2>
+    <label>Email <input id="email" type="email" autocomplete="username" required></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+
+  <section id="warnings" class="card hidden">
+    <h2>Warnings</h2>
+    <p id="warnEmpty" class="muted hidden">No open warnings.</p>
+    <ul id="warnList" class="list"></ul>
+  </section>
+
+  <section id="previewView" class="hidden">
+    <div class="pv-bar">
+      <div class="seg" role="group" aria-label="Subheadings">
+        <button type="button" id="pvSub" class="on">Subheadings</button>
+      </div>
+      <div class="seg" role="group" aria-label="Highlight">
+        <button type="button" id="pvHl">Highlight</button>
+      </div>
+      <div class="seg" role="group" aria-label="Preview layout">
+        <button type="button" id="pvSheets" class="on">Sheets</button>
+        <button type="button" id="pvCont">Continuous</button>
+      </div>
+    </div>
+    <div id="sheets"></div>
+    <div id="hlBar" class="hlbar hidden">
+      <span id="hlCount" class="hl-count"></span>
+      <div id="hlSwatches" class="hl-sw"></div>
+      <button type="button" id="hlClear" class="link">Clear</button>
+      <button type="button" id="hlDone" class="primary">Done</button>
+    </div>
+  </section>
+
+  <section id="unlistedView" class="hidden">
+    <h2 class="mod-title">Not on list</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" id="ulTabNeed" class="tab on">Needs attention</button>
+      <button type="button" id="ulTabEx" class="tab">Exempt</button>
+    </div>
+    <div id="ulSub" class="subtabs hidden">
+      <button type="button" data-sub="all" class="chip on">All</button>
+      <button type="button" data-sub="house" class="chip">House wine</button>
+      <button type="button" data-sub="other" class="chip">Other</button>
+    </div>
+    <input id="ulFilter" type="search" placeholder="Filter" aria-label="Filter" autocomplete="off">
+    <ul id="ulList" class="list"></ul>
+    <p id="ulEmpty" class="muted hidden"></p>
+  </section>
+
+  <section id="addView" class="hidden">
+    <div class="mod-head">
+      <h2 class="mod-title">Add wines</h2>
+      <span class="grow"></span>
+      <button type="button" id="awInv" class="link">From inventory</button>
+      <button type="button" id="awGear" class="icon" aria-label="Pricing settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </div>
+    <div id="awRows"></div>
+    <button type="button" id="awAddRow" class="link aw-cat">Add wine</button>
+    <div class="aw-actions">
+      <button type="button" id="awSave" class="primary">Save</button>
+      <button type="button" id="awSaveClose" class="primary">Save and close</button>
+    </div>
+    <datalist id="awVendors"></datalist>
+  </section>
+
+  <section id="outline" class="hidden">
+    <div class="otools"><button type="button" id="recentBtn" class="chip">Changed this week</button></div>
+    <p id="searchNote" class="muted"></p>
+    <div id="tree"></div>
+  </section>
+
+  <p id="msg" class="muted" role="status"></p>
+</main>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<dialog id="hubExitDlg" class="compact">
+  <h2>Exit this app?</h2>
+  <div class="actions">
+    <span class="grow"></span>
+    <button type="button" id="hubExitNo" class="link">Cancel</button>
+    <button type="button" id="hubExitYes" class="primary">Exit</button>
+  </div>
+</dialog>
+<dialog id="editor" class="compact">
+  <form id="wineForm">
+    <h2 id="edTitle">Edit wine</h2>
+    <div class="row3">
+      <label>SKU <input name="sku" autocomplete="off"></label>
+      <label>Vintage <input name="vintage" autocomplete="off"></label>
+      <label>Price <input name="price" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <div class="row-actions"><button type="button" id="edLinkBtn" class="link">Link to inventory</button><span id="edLink" class="muted"></span></div>
+    <label>Menu name <input name="menu_name" autocomplete="off"></label>
+    <div class="lbl">Section</div>
+    <button type="button" id="secBtn" class="aw-secbtn"></button>
+    <label id="edOos" class="chk"><input type="checkbox" name="oos"> Out of stock</label>
+    <p id="edState" class="muted"></p>
+    <div id="edInsert" class="actions left ins">
+      <span class="muted">Add below:</span>
+      <button type="button" id="edAddSpace" class="link">Space line</button>
+      <button type="button" id="edAddText" class="link">Free text</button>
+    </div>
+    <p id="edMsg" class="err" role="status"></p>
+    <div class="actions">
+      <button type="button" id="edHide" class="link">Hide</button>
+      <button type="button" id="edArchive" class="link">Archive</button>
+      <button type="button" id="edRestore" class="link">Restore</button>
+      <span class="grow"></span>
+      <button type="button" id="edCancel" class="link">Cancel</button>
+      <button type="submit" id="edSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="spDlg" class="compact">
+  <div class="sp-head"><button type="button" id="spBack" class="link hidden">Back</button><h2 id="spTitle">Section</h2></div>
+  <ul id="spList" class="list aw-seclist sp-list"></ul>
+  <div class="actions">
+    <button type="button" id="spCancel" class="link">Cancel</button>
+    <button type="button" id="spAdd" class="link">Add</button>
+    <span class="grow"></span>
+    <button type="button" id="spDone" class="primary">Done</button>
+  </div>
+</dialog>
+
+<dialog id="awInvDlg" class="compact">
+  <h2>From inventory</h2>
+  <input id="awInvQ" type="search" placeholder="Search inventory" aria-label="Search inventory" autocomplete="off">
+  <ul id="awInvList" class="list"></ul>
+  <div class="actions"><button type="button" id="awInvClose" class="link">Close</button></div>
+</dialog>
+
+<dialog id="awSetDlg" class="compact">
+  <h2>Pricing</h2>
+  <div class="row3">
+    <label>Tax <input id="asTax" inputmode="decimal" autocomplete="off"></label>
+    <label>Freight <input id="asFreight" inputmode="decimal" autocomplete="off"></label>
+    <label>Multiplier <input id="asMult" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  <details id="asVendBox" class="hidden"><summary>Freight by vendor</summary><div id="asVend" class="vend-list"></div></details>
+  <p id="asMsg" class="err" role="status"></p>
+  <div class="actions">
+    <button type="button" id="asCancel" class="link">Cancel</button>
+    <button type="button" id="asSave" class="primary">Save</button>
+  </div>
+</dialog>
+
+<dialog id="marDlg" class="compact">
+  <h2>Page setup</h2>
+  <div class="row3">
+    <label>Top (in) <input id="marT" inputmode="decimal" autocomplete="off"></label>
+    <label>Bottom (in) <input id="marB" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  <div class="row3">
+    <label>Left (in) <input id="marL" inputmode="decimal" autocomplete="off"></label>
+    <label>Right (in) <input id="marR" inputmode="decimal" autocomplete="off"></label>
+    <label>Binder gutter (in) <input id="marG" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  <div class="row3">
+    <label>Gutter side
+      <select id="marSide"><option value="left">Left</option><option value="right">Right</option></select>
+    </label>
+  </div>
+  <label class="chk"><input type="checkbox" id="marAlt"> Alternate gutter side on even sheets</label>
+  <label class="chk"><input type="checkbox" id="marNum"> Sheet number</label>
+  <label class="chk"><input type="checkbox" id="marDate"> Date</label>
+  <label class="chk"><input type="checkbox" id="marCover"> Cover page</label>
+  <div id="marCoverBox" class="row3">
+    <label>Cover title <input id="marTitle" autocomplete="off"></label>
+    <label>Subtitle <input id="marSub" autocomplete="off"></label>
+  </div>
+  <label class="chk"><input type="checkbox" id="marToc"> Contents page</label>
+  <p id="marMsg" class="err" role="status"></p>
+  <div class="actions">
+    <button type="button" id="marReset" class="link">Reset</button>
+    <button type="button" id="marCancel" class="link">Cancel</button>
+    <button type="button" id="marSave" class="primary">Save</button>
+  </div>
+</dialog>
+
+<dialog id="confirmDlg">
+  <h2 id="cfTitle">Are you sure?</h2>
+  <p id="cfText"></p>
+  <div class="actions">
+    <button type="button" id="cfCancel" class="link">Cancel</button>
+    <button type="button" id="cfOk" class="primary">Yes</button>
+  </div>
+</dialog>
+
+<dialog id="secDlg">
+  <form id="secForm">
+    <h2 id="secTitle">Edit heading</h2>
+    <label>Heading <input name="name" autocomplete="off"></label>
+    <label>Category header <input name="category" autocomplete="off"></label>
+    <label>Inside <select name="parent"></select></label>
+    <label>Level <select name="level"></select></label>
+    <label>Space above
+      <select name="space">
+        <option value="0">None</option>
+        <option value="12">Small</option>
+        <option value="28">Medium</option>
+        <option value="48">Large</option>
+        <option value="72">Extra large</option>
+      </select>
+    </label>
+    <label id="secBeforeBox">Place before <select name="before"></select></label>
+    <details id="secAdoptBox" class="inv">
+      <summary>Take existing headings inside</summary>
+      <div id="secAdopt" class="adopt"></div>
+    </details>
+    <label class="chk"><input type="checkbox" name="brk"> Start on a new page</label>
+    <p id="secBrkNote" class="muted"></p>
+    <label class="chk"><input type="checkbox" name="large"> Large format heading</label>
+    <div id="secOrder" class="actions left">
+      <button type="button" id="secUp" class="link">Move up</button>
+      <button type="button" id="secDown" class="link">Move down</button>
+    </div>
+    <div id="secInsert" class="actions left ins">
+      <button type="button" id="secTextBelow" class="link">Free text below</button>
+    </div>
+    <div id="secActions" class="actions left">
+      <button type="button" id="secAddHeading" class="link">Add subheading</button>
+      <button type="button" id="secAddWine" class="link">Add wine here</button>
+    </div>
+    <p id="secMsg" class="err" role="status"></p>
+    <div class="actions">
+      <button type="button" id="secDelete" class="link">Delete heading</button>
+      <button type="button" id="secCancel" class="link">Cancel</button>
+      <button type="submit" id="secSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="noteDlg" class="compact">
+  <form id="noteForm">
+    <h2 id="noteTitle">Free text</h2>
+    <label class="textOnly">Text <textarea name="body" rows="3"></textarea></label>
+    <div class="row3 textOnly">
+      <label>Font <select name="font"></select></label>
+      <label>Size <input name="size" type="number" min="6" max="72" step="0.5"></label>
+      <label>Align <select name="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+    </div>
+    <div class="row4 textOnly">
+      <label class="chk"><input type="checkbox" name="bold"> Bold</label>
+      <label class="chk"><input type="checkbox" name="italic"> Italic</label>
+    </div>
+    <div class="row3 textOnly">
+      <label>Indent <input name="indent" type="number" min="0" max="300"></label>
+      <label>Space above <input name="above" type="number" min="0" max="200"></label>
+      <label>Space below <input name="below" type="number" min="0" max="200"></label>
+    </div>
+    <label class="spaceOnly">Height (px) <input name="height" type="number" min="0" max="400"></label>
+    <label class="chk"><input type="checkbox" name="no_print"> Do not print or share this line</label>
+    <label class="chk textOnly"><input type="checkbox" name="no_search"> Keep out of search results</label>
+    <div class="actions left ins">
+      <span class="muted">Add below:</span>
+      <button type="button" id="noteAddSpace" class="link">Space line</button>
+      <button type="button" id="noteAddText" class="link">Free text</button>
+    </div>
+    <p id="noteMsg" class="err" role="status"></p>
+    <div class="actions">
+      <button type="button" id="noteDelete" class="link">Delete</button>
+      <span class="grow"></span>
+      <button type="button" id="noteCancel" class="link">Cancel</button>
+      <button type="submit" id="noteSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="fsDlg" class="compact">
+  <h2>Fonts and spacing</h2>
+  <ul id="fsList" class="fs-list"></ul>
+  <p id="fsMsg" class="err" role="status"></p>
+  <div class="actions">
+    <button type="button" id="fsResetAll" class="link">Reset everything</button>
+    <span class="grow"></span>
+    <button type="button" id="fsCancel" class="link">Cancel</button>
+    <button type="button" id="fsSave" class="primary">Save</button>
+  </div>
+</dialog>
+
+<dialog id="fontDlg" class="compact">
+  <h2 id="fdTitle">Font</h2>
+  <div class="fd-top">
+    <label>Font <select id="fdFont"></select></label>
+    <label>Size <input id="fdSize" type="number" min="6" max="72" step="0.5"></label>
+    <div class="fd-tog">
+      <button type="button" id="fdBold" class="tog" aria-label="Bold"><b>B</b></button>
+      <button type="button" id="fdItalic" class="tog" aria-label="Italic"><i>I</i></button>
+    </div>
+  </div>
+  <div id="fdBox">
+    <div class="lbl">Spacing (pixels)</div>
+    <div class="row3">
+      <label>Indent <input id="fdIndent" type="number" min="0" max="300"></label>
+      <label>Above <input id="fdAbove" type="number" min="0" max="200"></label>
+      <label>Below <input id="fdBelow" type="number" min="0" max="200"></label>
+    </div>
+  </div>
+  <label id="fdDollarL" class="chk hidden"><input type="checkbox" id="fdDollar"> Show $</label>
+  <label id="fdGapL">Space between wine lines (pixels) <input id="fdGap" type="number" min="0" max="40" step="0.5"></label>
+  <div id="fdSample" class="fd-sample">AaBbYyZz Sample text</div>
+  <div class="actions">
+    <button type="button" id="fdReset" class="link">Reset</button>
+    <span class="grow"></span>
+    <button type="button" id="fdCancel" class="link">Cancel</button>
+    <button type="button" id="fdOk" class="primary">OK</button>
+  </div>
+</dialog>
+
+<dialog id="lnkDlg">
+  <div id="lnkPick">
+    <h2 id="lnkTitle">Link to an inventory wine</h2>
+    <p id="lnkWho" class="muted"></p>
+    <input id="lnkQ" type="search" autocomplete="off">
+    <ul id="lnkList" class="list"></ul>
+    <div class="actions">
+      <button type="button" id="lnkCancel" class="link">Cancel</button>
+      <button type="button" id="lnkNew" class="primary">Create new inventory wine</button>
+    </div>
+  </div>
+  <div id="lnkCmp" class="hidden">
+    <h2>Link wines</h2>
+    <p id="lnkCmpWho" class="muted"></p>
+    <table id="lnkTbl" class="lnk-tbl"></table>
+    <p id="lnkMsg" class="err"></p>
+    <div class="actions">
+      <button type="button" id="lnkCancel2" class="link">Cancel</button>
+      <button type="button" id="lnkBack" class="link">Back</button>
+      <button type="button" id="lnkApply" class="primary">Link</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="pgDlg">
+  <h2>Reorder pages</h2>
+  <ul id="pgList" class="pg-list"></ul>
+  <div class="actions">
+    <button type="button" id="pgDone" class="primary">Done</button>
+  </div>
+</dialog>
+
+<dialog id="brkDlg">
+  <h2 id="brkTitle">Suggested break</h2>
+  <p id="brkText"></p>
+  <div class="actions">
+    <button type="button" id="brkCancel" class="link">Close</button>
+    <button type="button" id="brkOk" class="primary">Apply this break</button>
+  </div>
+</dialog>
+
+<dialog id="pubDlg">
+  <h2>Publish</h2>
+  <p id="pubWarn" class="muted"></p>
+  <ul id="pubWarnList" class="list"></ul>
+  <p id="pubLast" class="muted"></p>
+  <div id="pubResult" class="hidden">
+    <input id="pubLink" readonly>
+    <div class="actions">
+      <button type="button" id="pubCopy" class="link">Copy link</button>
+      <a id="pubOpen" class="link" target="_blank" rel="noopener">Open</a>
+    </div>
+  </div>
+  <p id="pubMsg" class="err" role="status"></p>
+  <div class="actions">
+    <button type="button" id="pubClose" class="link">Close</button>
+    <button type="button" id="pubGo" class="primary">Publish</button>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/db.js"></script>
+<script src="js/order.js"></script>
+<script src="js/store.js"></script>
+<script src="js/offline.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/toast.js"></script>
+<script src="js/drag.js"></script>
+<script src="js/warnings.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/headings.js"></script>
+<script src="js/styles.js"></script>
+<script src="js/history.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/unlisted.js"></script>
+<script src="js/place.js"></script>
+<script src="js/linker.js"></script>
+<script src="js/addwines.js"></script>
+<script src="js/dragdlg.js"></script>
+<script src="js/secpick.js"></script>
+<script src="js/preview.js"></script>
+<script src="js/arrange.js"></script>
+<script src="js/highlight.js"></script>
+<script src="js/pages.js"></script>
+<script src="js/publish.js"></script>
+<script src="js/main.js"></script>
+<script src="js/hubexit.js"></script>
+</body>
+</html>

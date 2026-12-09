@@ -9,6 +9,16 @@
       "source": "/reservations",
       "destination": "/reservations/",
       "permanent": false
+    },
+    {
+      "source": "/inventory",
+      "destination": "/inventory/",
+      "permanent": false
+    },
+    {
+      "source": "/winemenu",
+      "destination": "/winemenu/",
+      "permanent": false
     }
   ],
   "rewrites": [
@@ -17,7 +27,7 @@
       "destination": "/reservations/index.html"
     },
     {
-      "source": "/((?!assets/|floorplans/|reservations/).*)",
+      "source": "/((?!assets/|floorplans/|reservations/|inventory/|winemenu/).*)",
       "destination": "/index.html"
     }
   ]

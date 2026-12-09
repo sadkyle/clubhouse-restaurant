@@ -27,19 +27,11 @@ const nextPath = () => {
   const n = new URLSearchParams(window.location.search).get('next') || '/'
   return n.startsWith('/') && !n.startsWith('//') ? n : '/'
 }
-const leave = (to, replace) => { if (/^https?:/.test(to) || to.startsWith('/floorplans') || to.startsWith('/reservations')) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
-// Inventory and Wine Menu live on their own addresses: hand them this login so they open signed in.
-// The tokens ride in the # part, which never reaches a server, and each app clears it at once.
-const openTool = async to => {
-  if (/^https:\/\/applebrook-(inventory|winemenu)\.vercel\.app\//.test(to)) {
-    try {
-      const { data } = await sb.auth.getSession()
-      const s = data?.session
-      if (s?.access_token && s?.refresh_token) return window.location.assign(`${to}#hub_at=${encodeURIComponent(s.access_token)}&hub_rt=${encodeURIComponent(s.refresh_token)}`)
-    } catch { /* fall through without a login */ }
-  }
-  leave(to)
-}
+// Tools that are their own pages (not hub routes) get a full page load.
+const PAGES = /^\/(floorplans|reservations|inventory|winemenu)(\/|$)/
+const leave = (to, replace) => { if (/^https?:/.test(to) || PAGES.test(to)) window.location[replace ? 'replace' : 'assign'](to); else go(to, replace) }
+// Every tool is on this site and shares this login.
+const openTool = to => leave(to)
 
 export default function Shell() {
   const acc = useAccess()

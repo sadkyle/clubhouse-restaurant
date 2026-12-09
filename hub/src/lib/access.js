@@ -7,8 +7,8 @@ export const TOOLS = [
   { key: 'floorplans', name: 'Floor Plans', path: '/floorplans/' },
   { key: 'reservations', name: 'Reservations', path: '/reservations/' },
   { key: 'function-sheets', name: 'Function Sheets', path: '/function-sheets' },
-  { key: 'inventory', name: 'Inventory', path: 'https://applebrook-inventory.vercel.app/' },
-  { key: 'winemenu', name: 'Wine Menu', path: 'https://applebrook-winemenu.vercel.app/' },
+  { key: 'inventory', name: 'Inventory', path: '/inventory/' },
+  { key: 'winemenu', name: 'Wine Menu', path: '/winemenu/' },
 ]
 
 // Inventory app permissions (public.profiles.perms), grouped the way the inventory app shows them.

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wine List</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,wght@0,400;0,600;1,400&family=Cinzel:wght@400;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Italiana&family=Josefin+Sans:wght@300;400;600&family=Jost:wght@300;400;500&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Marcellus&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Cinzel+Decorative:wght@400;700&family=Forum&family=Gilda+Display&family=Bellefair&family=Poiret+One&family=Limelight&family=Petit+Formal+Script&family=Cormorant+Upright:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="banner" class="banner hidden"></div>
+<main>
+  <div class="share-head">
+    <h1>Wine List</h1>
+    <p id="updated" class="muted"></p>
+  </div>
+  <p id="status" class="muted"></p>
+  <section id="list" class="hidden">
+    <input id="search" type="search" placeholder="Search" aria-label="Search wines">
+    <p id="searchNote" class="muted"></p>
+    <div id="tree"></div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/order.js"></script>
+<script src="js/share.js"></script>
+</body>
+</html>

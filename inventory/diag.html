@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory Diagnostic</title>
+<style>
+  body{ margin:0; padding:16px; background:#121c18; color:#e6efe9; font:15px/1.45 -apple-system, system-ui, sans-serif; }
+  h1{ font-size:20px; margin:0 0 4px; }
+  p.sub{ margin:0 0 16px; color:#9fb3a8; font-size:13px; }
+  .card{ background:#1b2924; border:1px solid #2c3d36; border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .card h2{ font-size:14px; margin:0 0 8px; color:#c4a062; text-transform:uppercase; letter-spacing:.04em; }
+  .row{ display:flex; justify-content:space-between; gap:12px; padding:3px 0; border-bottom:1px solid #243530; }
+  .row:last-child{ border-bottom:0; }
+  .row span:last-child{ text-align:right; font-weight:600; }
+  .bad{ color:#ff8a7a; } .good{ color:#8fd6a0; }
+  button{ width:100%; padding:12px; border-radius:10px; border:0; background:#c4a062; color:#1a1a1a; font-size:16px; font-weight:700; margin-bottom:12px; }
+  pre{ white-space:pre-wrap; word-break:break-word; font-size:12px; margin:0; }
+  .note{ font-size:12px; color:#9fb3a8; margin-top:6px; }
+</style>
+</head>
+<body>
+<h1>Inventory Diagnostic</h1>
+<p class="sub">Read-only. Looks at what this phone has saved and compares it to the cloud backup. It changes nothing in the app or the database.</p>
+<button id="runBtn">Run check</button>
+<div id="out"></div>
+<button id="copyBtn" style="display:none">Copy results</button>
+<div class="card" id="rawCard" style="display:none"><h2>Plain text</h2><pre id="raw"></pre></div>
+
+<script>
+(function(){
+var SUPABASE_URL = "https://rwwequdlmndyitlsyhjb.supabase.co";
+var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3d2VxdWRsbW5keWl0bHN5aGpiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM4MTAwOTMsImV4cCI6MjEwOTM4NjA5M30.9fuAdpH4LKgf1RkVh3ZY2OJJrpWiO5VqTpTCl_IR1zQ";
+var WATCH = { "MUUKUGGIMU3VZIC": "Wild Turkey 'Gold Foil'", "MUSYMC5PV3PIUM2": "Old Forester 1870" };
+var ROOMS_GUESS = null; // totals are summed across whatever rooms the saved counts hold
+
+var out = document.getElementById("out");
+var lines = [];
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function card(title, rows){
+  var h = '<div class="card"><h2>' + esc(title) + '</h2>';
+  lines.push("== " + title + " ==");
+  rows.forEach(function(r){
+    h += '<div class="row"><span>' + esc(r[0]) + '</span><span class="' + (r[2] || "") + '">' + esc(r[1]) + '</span></div>';
+    lines.push(r[0] + ": " + r[1]);
+  });
+  out.insertAdjacentHTML("beforeend", h + "</div>");
+}
+function kb(n){ return (n / 1024).toFixed(1) + " KB"; }
+function get(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
+function parse(key){ try{ var r = get(key); return r ? JSON.parse(r) : null; }catch(e){ return "PARSE_ERROR"; } }
+function total(t){ var s = 0; if(t) Object.keys(t).forEach(function(r){ s += Number(t[r]) || 0; }); return s; }
+
+function storageSection(){
+  var rows = [], used = 0, keys = [];
+  try{
+    for(var i = 0; i < localStorage.length; i++){
+      var k = localStorage.key(i), v = localStorage.getItem(k) || "";
+      used += (k.length + v.length) * 2; keys.push([k, v.length * 2]);
+    }
+  }catch(e){ card("Storage", [["Could not read storage", String(e), "bad"]]); return; }
+  keys.sort(function(a, b){ return b[1] - a[1]; });
+  rows.push(["Total used by this site", kb(used)]);
+  keys.slice(0, 8).forEach(function(k){ rows.push([k[0], kb(k[1])]); });
+  // write test: temporary key, removed right after
+  var tk = "agc_diag_test", sizes = [50000, 500000, 1500000, 3000000], okMax = 0, failAt = 0;
+  for(var s = 0; s < sizes.length; s++){
+    try{
+      var blob = new Array(sizes[s] + 1).join("x");
+      localStorage.setItem(tk, blob);
+      okMax = sizes[s];
+    }catch(e){ failAt = sizes[s]; break; }
+  }
+  try{ localStorage.removeItem(tk); }catch(e){}
+  rows.push(["Test save of a temporary key", okMax >= 50000 ? "worked up to about " + kb(okMax * 2) : "FAILED", okMax >= 50000 ? "good" : "bad"]);
+  if(failAt) rows.push(["Test save failed at", kb(failAt * 2) + " (storage is near full)", "bad"]);
+  rows.push(["Temporary key removed", "yes"]);
+  card("Phone storage", rows);
+}
+
+function sessionSection(){
+  var s = parse("agc_inv_session_v2");
+  if(s === "PARSE_ERROR"){ card("Saved count on this phone", [["Saved count", "UNREADABLE", "bad"]]); return null; }
+  if(!s){ card("Saved count on this phone", [["Saved count", "none found", "bad"]]); return null; }
+  var pids = Object.keys(s.totals || {}), counted = 0, units = 0;
+  pids.forEach(function(p){ var t = total(s.totals[p]); if(t > 0){ counted++; units += t; } });
+  var np = Object.keys(s.newProducts || {});
+  var rows = [
+    ["Session name", s.name || "(none)"],
+    ["Session id", s.sid || "(none)"],
+    ["Counted items", String(counted)],
+    ["Total units", String(Math.round(units * 100) / 100)],
+    ["Recent entries", String((s.recent || []).length)],
+    ["Old-style new products held", String(np.length), np.length ? "bad" : ""],
+    ["Session flagged archived", s._archived ? "yes" : "no"]
+  ];
+  Object.keys(WATCH).forEach(function(pid){
+    var t = s.totals && s.totals[pid];
+    rows.push([WATCH[pid] + " on phone", t ? JSON.stringify(t) : "no count saved", t ? "good" : "bad"]);
+  });
+  card("Saved count on this phone", rows);
+  return s;
+}
+
+function queueSection(){
+  var del = parse("agc_inv_pending_deletes_v1") || [];
+  var edits = parse("agc_inv_catalog_edits_v1") || {};
+  var custom = parse("agc_inv_custom_catalog_v1") || [];
+  var hist = get("agc_inv_history_v1") || "";
+  var rows = [
+    ["Unsynced item edits", String(Object.keys(edits).length)],
+    ["Unsynced new items", String(custom.length)],
+    ["Past inventories saved", String((parse("agc_inv_history_v1") || []).length) + " (" + kb(hist.length * 2) + ")"],
+    ["Pending item deletes", String(del.length), del.length ? "bad" : "good"]
+  ];
+  del.slice(0, 10).forEach(function(d){ rows.push(["  will delete", (d.desc || d.pid)]); });
+  custom.slice(0, 10).forEach(function(c){ rows.push(["  new item", (c.desc || c.pid) + " (" + c.pid + ")"]); });
+  card("Waiting to sync", rows);
+}
+
+function compareSection(phone){
+  var url = SUPABASE_URL + "/rest/v1/inventory_sessions?select=session_id,name,status,item_count,updated_at,items&status=eq.active&order=updated_at.desc&limit=1";
+  card("Cloud backup", [["Loading", "..."]]);
+  var last = out.lastElementChild;
+  fetch(url, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY, "Accept-Profile": "inventory" } })
+    .then(function(r){ return r.json(); })
+    .then(function(rows){
+      last.remove(); lines.pop(); lines.pop();
+      if(!rows || !rows.length){ card("Cloud backup", [["Active session", "none found", "bad"]]); return finish(); }
+      var c = rows[0], items = c.items || {}, cids = Object.keys(items);
+      var rowsOut = [
+        ["Session name", c.name],
+        ["Last backup (UTC)", String(c.updated_at)],
+        ["Counted items in cloud", String(c.item_count)]
+      ];
+      if(phone && phone.totals){
+        var onlyCloud = [], onlyPhone = [], diff = [];
+        cids.forEach(function(pid){
+          var pt = total(phone.totals[pid]), ct = Number(items[pid].total) || 0;
+          if(pt <= 0) onlyCloud.push(pid);
+          else if(Math.abs(pt - ct) > 0.005) diff.push(pid);
+        });
+        Object.keys(phone.totals).forEach(function(pid){ if(total(phone.totals[pid]) > 0 && !items[pid]) onlyPhone.push(pid); });
+        rowsOut.push(["In cloud but missing on phone", String(onlyCloud.length), onlyCloud.length ? "bad" : "good"]);
+        rowsOut.push(["On phone but missing in cloud", String(onlyPhone.length), onlyPhone.length ? "bad" : "good"]);
+        rowsOut.push(["Different totals", String(diff.length), diff.length ? "bad" : "good"]);
+        onlyCloud.slice(0, 25).forEach(function(pid){
+          var it = items[pid];
+          rowsOut.push(["  missing on phone", (it.name || "(no name)") + " " + JSON.stringify(it.rooms || {})]);
+        });
+        diff.slice(0, 15).forEach(function(pid){
+          var it = items[pid];
+          rowsOut.push(["  differs", (it.name || pid) + ": phone " + total(phone.totals[pid]) + ", cloud " + it.total]);
+        });
+        onlyPhone.slice(0, 15).forEach(function(pid){
+          rowsOut.push(["  phone only", pid + " " + JSON.stringify(phone.totals[pid])]);
+        });
+      }
+      Object.keys(WATCH).forEach(function(pid){
+        rowsOut.push([WATCH[pid] + " in cloud", items[pid] ? JSON.stringify(items[pid].rooms) : "no count", items[pid] ? "good" : "bad"]);
+      });
+      card("Cloud backup", rowsOut);
+      finish();
+    })
+    .catch(function(e){
+      last.remove(); lines.pop(); lines.pop();
+      card("Cloud backup", [["Could not reach the cloud", String(e), "bad"]]);
+      finish();
+    });
+}
+
+function finish(){
+  document.getElementById("raw").textContent = lines.join("\n");
+  document.getElementById("rawCard").style.display = "block";
+  var cb = document.getElementById("copyBtn"); cb.style.display = "block";
+}
+
+document.getElementById("copyBtn").addEventListener("click", function(){
+  var txt = lines.join("\n");
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(function(){ document.getElementById("copyBtn").textContent = "Copied"; }); }
+});
+document.getElementById("runBtn").addEventListener("click", function(){
+  out.innerHTML = ""; lines = [];
+  card("Checked at", [["Time", new Date().toString()]]);
+  storageSection();
+  var phone = sessionSection();
+  queueSection();
+  compareSection(phone);
+});
+})();
+</script>
+</body>
+</html>
