@@ -11,7 +11,13 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'event', 'party', 'dinner', '
 // Find the snapshot in the attachments or the body.
 export function findSnapshot(files, html) {
   const tries = []
-  for (const f of files || []) if (/\.json$|\.txt$/i.test(f.name || '') || !/\./.test(f.name || '')) tries.push(new TextDecoder().decode(f.bytes))
+  for (const f of files || []) {
+    if (!/\.json$|\.txt$/i.test(f.name || '') && /\./.test(f.name || '')) continue
+    const t = new TextDecoder().decode(f.bytes).trim()
+    tries.push(t)
+    // Outlook can hand the attachment over still base64-encoded.
+    if (!t.startsWith('{') && /^[A-Za-z0-9+/=\s]+$/.test(t)) { try { tries.push(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s+/g, '')), c => c.charCodeAt(0)))) } catch { /* not base64 */ } }
+  }
   if (html) tries.push(decode(html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')))
   for (const t of tries) {
     const a = t.indexOf('{'), b = t.lastIndexOf('}')
