@@ -236,7 +236,15 @@ async function dining(ctx) {
   await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
   if (dropped) await page.reload({ waitUntil: 'domcontentloaded' })
   if (CHECK) await shot(page, 'dining-1-start')
-  if (await signIn(page, 'dining', DINING_USER, DINING_PASS)) {
+  let signed = await signIn(page, 'dining', DINING_USER, DINING_PASS)
+  // No sign in box on the dining app: sign in on the ForeTees sign in page, then come back.
+  if (!signed && !got) {
+    await page.goto(LOGIN_URL.replace(/[?&]proshop\b/, '').replace('LoginPrompt&', 'LoginPrompt?'), { waitUntil: 'domcontentloaded' })
+    if (CHECK) await shot(page, 'dining-2-login')
+    signed = await signIn(page, 'dining', DINING_USER, DINING_PASS)
+    if (CHECK) await shot(page, 'dining-3-after')
+  }
+  if (signed) {
     await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
     await page.reload({ waitUntil: 'domcontentloaded' })
   }
@@ -271,15 +279,19 @@ async function main() {
   if (!E.SYNC_KEY) throw Object.assign(new Error('SYNC_KEY missing from .env'), { step: 'setup' })
   if (!CHROME) throw Object.assign(new Error(WIN ? 'Chrome not found' : 'Chromium not found (apt install chromium)'), { step: 'setup' })
   log(`pulling ${FROM} to ${TO}`)
-  const ctx = await chromium.launchPersistentContext(PROFILE, {
+  // Golf and dining sign in as different ForeTees users, so each gets its own browser profile (own cookies).
+  const open = dir => chromium.launchPersistentContext(dir, {
     executablePath: CHROME, headless: E.HEADLESS === '1', viewport: { width: 1280, height: 900 },
     // On Windows with a visible window, park it off-screen so it never shows up while someone's working.
     args: ['--no-first-run', '--disable-dev-shm-usage', ...(WIN && E.HEADLESS !== '1' ? ['--window-position=-32000,-32000'] : [])],
   })
+  let ctx = await open(PROFILE)
   let step = 'golf'
   try {
     const g = await golf(ctx)
+    await ctx.close().catch(() => {})
     step = 'dining'
+    ctx = await open(PROFILE + '-dining')
     const d = await dining(ctx)
     step = 'upload'
     const out = await post({ range: { from: FROM, to: TO }, golf: g, dining: d })
