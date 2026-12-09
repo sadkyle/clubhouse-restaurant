@@ -1,17 +1,25 @@
 import { sb } from '../lib/supabase.js'
 import { useEffect, useMemo, useState } from 'react'
-import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime } from '../lib/club.js'
+import { listEvents, floorEvents, diningRooms, sheetDaysIn, floorTimes, saveFloorTime, outlookTags, setOutlookTag, tagOf, tagKey, TAGS } from '../lib/club.js'
 import { canUse, canEdit } from '../lib/access.js'
 import { today, parseYmd, ymd, addDays, fmtDate, fmtTime, fromMin, toMin } from '../lib/time.js'
 import { EventSheet } from './EventSheet.jsx'
-import { ExitApp, Sheet, Field } from '../ui.jsx'
+import { ExitApp, Sheet, Field, useLocal } from '../ui.jsx'
 import { TimeField } from '../Wheel.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-// Club Calendar: every hub event plus T's floor plan events. Tap a day for its events and links.
+// What the Show dropdown keeps. Untagged Outlook items count as events until someone tags them.
+const SHOWS = [['all', 'Everything'], ['events', 'Events'], ['meeting', 'Meetings'], ['timeoff', 'Time off'], ['personal', 'Personal']]
+function shows(show, tag) {
+  if (show === 'all') return tag !== 'personal'
+  if (show === 'events') return tag === 'event' || tag === ''
+  return tag === show
+}
+
+// Club Calendar: every hub event, T's floor plan events and the Outlook club calendar. Tap a day for its events and links.
 export function CalendarPage({ acc, go }) {
   const [month, setMonth] = useState(() => today().slice(0, 7))
   const [day, setDay] = useState(today())
@@ -24,6 +32,8 @@ export function CalendarPage({ acc, go }) {
   const [timeFor, setTimeFor] = useState(null) // floor plan event being timed
   const [err, setErr] = useState('')
   const [ftLists, setFtLists] = useState({}) // ForeTees event id -> { parties, covers }
+  const [tags, setTags] = useState({})       // Outlook tag key -> tag
+  const [show, setShow] = useLocal(`hub.cal.show.${acc.me?.id || 'guest'}`, 'all')
   const editor = canEdit(acc.me, acc.tools, 'calendar') || canEdit(acc.me, acc.tools, 'function-sheets')
   const can = k => canUse(acc.me, acc.tools, k)
 
@@ -32,8 +42,8 @@ export function CalendarPage({ acc, go }) {
   const cells = useMemo(() => Array.from({ length: 42 }, (_, i) => addDays(gridStart, i)), [gridStart])
   const load = async () => {
     try {
-      const [ev, fl] = await Promise.all([listEvents(cells[0], cells[41]), floorEvents()])
-      setEvents(ev); setFloors(fl)
+      const [ev, fl, tg] = await Promise.all([listEvents(cells[0], cells[41], { outlook: true }), floorEvents(), outlookTags().catch(() => ({}))])
+      setEvents(ev); setFloors(fl); setTags(tg)
       floorTimes().then(setTimes).catch(() => setTimes([]))
       setSheetDays(await sheetDaysIn(ev.map(e => e.id)).catch(() => []))
       const ftIds = ev.map(e => e.ft_event_id).filter(Boolean)
@@ -50,13 +60,20 @@ export function CalendarPage({ acc, go }) {
   useEffect(() => { diningRooms().then(setRooms).catch(() => {}) }, [])
 
   const roomName = k => rooms.find(r => r.key === k)?.name || k
+  const showing = editor || show !== 'personal' ? show : 'all'
   const on = d => ({
-    hub: events.filter(e => d >= e.start_date && d <= e.end_date),
-    fp: floors.filter(e => d >= e.start && d <= e.end),
+    hub: events.filter(e => d >= e.start_date && d <= e.end_date && shows(showing, tagOf(e, tags))),
+    fp: showing === 'all' || showing === 'events' ? floors.filter(e => d >= e.start && d <= e.end) : [],
   })
+  const retag = async (e, tag) => {
+    const k = tagKey(e)
+    setTags(t => { const n = { ...t }; if (tag) n[k] = tag; else delete n[k]; return n })
+    try { await setOutlookTag(k, tag); setErr('') } catch (x) { setErr(x.message); outlookTags().then(setTags).catch(() => {}) }
+  }
   const shift = n => { const d = parseYmd(first); d.setMonth(d.getMonth() + n); setMonth(ymd(d).slice(0, 7)) }
   const [y, m] = month.split('-').map(Number)
   const sel = on(day)
+  sel.hub.sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''))
   const hasSheet = (id, d) => sheetDays.some(s => s.event_id === id && s.day === d)
   const hhmm = t => (t ? fmtTime(String(t).slice(0, 5)) : '')
   const span = (a, b) => (a && b ? `${hhmm(a)} to ${hhmm(b)}` : 'All day')
@@ -75,6 +92,9 @@ export function CalendarPage({ acc, go }) {
         </div>
         <button className="hbtn today" onClick={() => { setMonth(today().slice(0, 7)); setDay(today()) }}>Today</button>
         <span className="grow" />
+        <select className="hbtn calshow" value={showing} onChange={e => setShow(e.target.value)} aria-label="Show">
+          {SHOWS.filter(([k]) => k !== 'personal' || editor).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
         {editor && <button className="hbtn" onClick={() => setEdit({ date: day })}>+ Event</button>}
       </header>
       <main className="calpage">
@@ -89,7 +109,7 @@ export function CalendarPage({ acc, go }) {
                 <button key={d} className={'cmday' + (out ? ' out' : '') + (d === today() ? ' today' : '') + (d === day ? ' sel' : '')} onClick={() => setDay(d)}>
                   <span className="cmn">{Number(d.slice(8))}</span>
                   <span className="cmev">
-                    {hub.slice(0, 3).map(e => <i key={e.id} className="cmchip hub">{e.title}</i>)}
+                    {hub.slice(0, 3).map(e => <i key={e.id} className={'cmchip ' + (e.source === 'outlook' ? 'ol' : 'hub')}>{e.title}</i>)}
                     {fp.slice(0, Math.max(0, 3 - hub.length)).map(e => <i key={e.id} className="cmchip fp">{e.name}</i>)}
                     {hub.length + fp.length > 3 && <i className="cmmore">+{hub.length + fp.length - 3}</i>}
                   </span>
@@ -101,7 +121,33 @@ export function CalendarPage({ acc, go }) {
         <aside className="cday">
           <h2>{fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
           {!sel.hub.length && !sel.fp.length && <p className="cdempty">No events</p>}
-          {sel.hub.map(e => (
+          {sel.hub.map(e => e.source === 'outlook' ? (() => {
+            const tag = tagOf(e, tags)
+            return (
+              <div key={e.id} className="cevent olev">
+                <div className="cehead">
+                  <b>{e.title}</b>
+                  {editor
+                    ? <select className="in sm oltag" value={tag} onChange={x => retag(e, x.target.value)} aria-label="Tag">
+                        <option value="">Untagged</option>
+                        {TAGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                      </select>
+                    : tag && <span className="chip">{TAGS.find(t => t[0] === tag)?.[1]}</span>}
+                </div>
+                <div className="cemeta">
+                  {e.start_date !== e.end_date && <span>{fmtDate(e.start_date)} to {fmtDate(e.end_date)}</span>}
+                  <span>{span(e.start_time, e.end_time)}</span>
+                  {e.outlook_location && <span>{e.outlook_location}</span>}
+                </div>
+                {tag === 'event' && (can('function-sheets') || can('reservations')) && (
+                  <div className="celinks">
+                    {can('function-sheets') && (hasSheet(e.id, day) || editor) && <button className="btn sm" onClick={() => go(`/function-sheets/${e.id}?day=${day}`)}>{hasSheet(e.id, day) ? 'Function sheet' : 'Start function sheet'}</button>}
+                    {can('reservations') && <a className="btn sm" href={`/reservations/?date=${day}`}>Reservations</a>}
+                  </div>
+                )}
+              </div>
+            )
+          })() : (
             <div key={e.id} className="cevent">
               <div className="cehead">
                 <b>{e.title}</b>

@@ -13,8 +13,29 @@ export function daysOf(ev) {
   return out
 }
 
-export async function listEvents(from, to) {
-  return must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))
+// outlook: false leaves out Outlook-only items (meetings, time off), 'events' keeps the ones tagged Event,
+// true keeps them all (the calendar filters them itself).
+export async function listEvents(from, to, { outlook = false } = {}) {
+  const rows = await must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))
+  if (outlook === true) return rows
+  if (outlook === 'events' && rows.some(e => e.source === 'outlook')) {
+    const tags = await outlookTags().catch(() => ({}))
+    return rows.filter(e => e.source !== 'outlook' || tagOf(e, tags) === 'event')
+  }
+  return rows.filter(e => e.source !== 'outlook')
+}
+
+// Hub tags for Outlook items: { key: tag }. A recurring item is tagged by its series.
+export const TAGS = [['event', 'Event'], ['meeting', 'Meeting'], ['timeoff', 'Time off'], ['personal', 'Personal']]
+export const tagKey = e => e.outlook_series || e.outlook_id
+export const tagOf = (e, tags) => (e.source === 'outlook' ? tags[tagKey(e)] || '' : 'event')
+export async function outlookTags() {
+  const rows = await must(club.from('outlook_tags').select('key,tag'))
+  return Object.fromEntries(rows.map(r => [r.key, r.tag]))
+}
+export async function setOutlookTag(key, tag) {
+  if (!tag) { await must(club.from('outlook_tags').delete().eq('key', key)); return }
+  await must(club.from('outlook_tags').upsert({ key, tag, updated_at: new Date().toISOString() }, { onConflict: 'key' }))
 }
 export async function getEvent(id) {
   const rows = await must(club.from('events').select('*').eq('id', id).limit(1))

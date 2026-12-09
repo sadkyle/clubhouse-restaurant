@@ -224,7 +224,7 @@ function useDay(day, can) {
     setD(null)
     const load = async () => {
       const [ev, fl, ft, rooms, rs, tee, sync] = await Promise.all([
-        can.calendar ? listEvents(day, day).catch(() => []) : [],
+        can.calendar ? listEvents(day, day, { outlook: 'events' }).catch(() => []) : [],
         can.calendar ? floorEvents() : [],
         can.calendar ? floorTimes().catch(() => []) : [],
         diningRooms().catch(() => []),

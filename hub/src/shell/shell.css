@@ -99,6 +99,10 @@ a.brand.homelink { color: inherit; text-decoration: none; }
 .cmchip { font-style: normal; font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmchip.hub { background: var(--rust); color: #F8EEDD; }
 .cmchip.fp { background: #F7EBD2; color: #7A5410; border: 1px solid #DDBE80; }
+.cmchip.ol { background: #E3E8EC; color: #34495A; border: 1px solid #C3CDD5; }
+.cevent.olev { border-left-color: #6F8798; }
+.oltag { width: auto; flex: none; font-size: 12px; padding: 2px 6px; height: auto; }
+.calshow { max-width: 140px; }
 .cmmore { font-style: normal; font-size: 11px; color: var(--muted); }
 .cday { background: var(--parch); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--sh-1), var(--hi); padding: 14px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 16px; }
 .cday h2 { font-size: 19px; }
