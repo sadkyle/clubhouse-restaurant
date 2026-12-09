@@ -99,6 +99,7 @@ async function golf(ctx) {
     }).catch(() => false)
     if (went) {
       log('golf: opened Golf from the admin menu')
+      await sleep(2000)
       await page.waitForLoadState('domcontentloaded').catch(() => {})
       await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
       if (CHECK) await shot(page, 'golf-3-proshop')
