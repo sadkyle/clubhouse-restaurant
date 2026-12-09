@@ -202,7 +202,8 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
   )
   // Closed day: the floor stays hidden unless a room has an event, and then only event rooms show.
   const evRooms = rooms.filter(r => roomStates[r.key]?.event)
-  const tabRooms = closed ? evRooms : rooms
+  // More spaces show as a tab only on days they're opened.
+  const tabRooms = closed ? evRooms : rooms.filter(r => !r.more || roomStates[r.key]?.open || roomStates[r.key]?.event)
   const shownRoom = tabRooms.includes(room) ? room : tabRooms[0]
   const floorCol = room && (day.pending || (closed && !evRooms.length)) ? (
     <section className="floorcol">
@@ -329,7 +330,7 @@ export default function App({ access = { role: null, canTest: true, name: '' } }
             </>}>
             <div className="tcard">
               <div className="tcnum">Table {t?.label || sheet.table}</div>
-              <div className="tcmeta">{t?.seats || 0} seats · {rm?.name}</div>
+              <div className="tcmeta">{t?.seats != null ? `${t.seats} seats · ` : ''}{rm?.name}</div>
               <div className="tcnone">No reservation assigned</div>
               <div className="tcnone">{srv ? `Server: ${srv.name}` : 'No server assigned'}</div>
             </div>

@@ -50,7 +50,7 @@ function Servers({ ctx, act }) {
   useEffect(() => { setOn(onShift) }, [onShift])
   const toggle = (id, v) => { setOn(x => (v ? [...x, id] : x.filter(y => y !== id))); act.setOnShift(date, id, v) }
   const onList = roster.filter(s => on.includes(s.id))
-  const live = rooms.filter(r => r.tables.length)
+  const live = rooms.filter(r => r.tables.length && (!r.more || ctx.roomStates?.[r.key]?.open))
   return (
     <div className="stack">
       <div className="onlist">
@@ -94,13 +94,21 @@ function Servers({ ctx, act }) {
 const hm5 = t => (t ? String(t).slice(0, 5) : '')
 function Rooms({ ctx, act }) {
   const { date, rooms, roomDays, roomStates, settings } = ctx
-  const live = rooms.filter(r => r.tables.length)
+  // Rarely used spaces stay out of the list until opened for the day from More spaces.
+  const live = rooms.filter(r => r.tables.length && (!r.more || roomDays.some(x => x.room === r.key && x.open)))
+  const more = rooms.filter(r => r.tables.length && r.more && !live.includes(r))
   return (
     <div className="stack">
+      {!!more.length && (
+        <select className="in" style={{ maxWidth: 220 }} value="" onChange={e => e.target.value && act.setRoomDay(date, e.target.value, true)} aria-label="More spaces">
+          <option value="">More spaces</option>
+          {more.map(r => <option key={r.key} value={r.key}>{r.name}</option>)}
+        </select>
+      )}
       {live.map(r => {
         const st = roomStates[r.key] || {}
         const o = roomDays.find(x => x.room === r.key)
-        const byDefault = (settings.roomsClosedByDefault || []).includes(r.key)
+        const byDefault = r.more || (settings.roomsClosedByDefault || []).includes(r.key)
         const mode = !o ? 'default' : o.open ? 'open' : o.start_time && o.end_time ? 'time' : 'closed'
         const set = v => {
           if (v === 'default') return act.setRoomDay(date, r.key, null)

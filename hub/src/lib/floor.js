@@ -4,9 +4,10 @@ import { sb, fp, must } from './supabase.js'
 import { tinfo, isSvc, chairCounts } from './tdraw.js'
 
 export async function loadFloor() {
-  const [cfg, stds] = await Promise.all([
+  const [cfg, stds, places] = await Promise.all([
     must(fp.from('layouts').select('data').eq('kind', 'config').order('updated_at', { ascending: false }).limit(1)),
     must(fp.from('layouts').select('id,room,name,data,updated_at').eq('kind', 'standard').eq('is_default', true)),
+    must(sb.schema('club').from('places').select('id,name,kind,seats,more,sort').order('sort').order('name')).catch(() => []),
   ])
   const c = cfg[0]?.data || { rooms: {}, roomOrder: [], types: {} }
   const order = (c.roomOrder || Object.keys(c.rooms)).filter(k => c.rooms[k] && !c.rooms[k].hidden && !c.rooms[k].gone)
@@ -17,8 +18,19 @@ export async function loadFloor() {
     const tables = tablesOf(std?.data?.items || [], c.types)
     return { key: k, name: R.name, w: R.w, h: R.h, poly: R.poly, cuts: R.cuts, rr: R.rr, std, tables, fixtures: std?.data?.fixtures || [], items: std?.data?.items || [] }
   })
-  return { rooms, types: c.types || {} }
+  // Spaces from the shared list: private spaces and walk-in spaces become rooms of tiles, one tile per space.
+  const space = (key, name, list) => {
+    if (!list.length) return null
+    const cols = 2, tw = 132, th = 72, gap = 24
+    const items = list.map((p, i) => ({ id: 'pl-' + p.id, kind: 'table', type: '_space', label: p.name, seats: p.seats || 0, rot: 0,
+      x: gap + (i % cols) * (tw + gap) + tw / 2, y: gap + Math.floor(i / cols) * (th + gap) + th / 2 }))
+    const tables = items.map(i => ({ id: i.label, label: i.label, item: i, T: SPACE_T, seats: i.seats || null, service: false, space: true }))
+    return { key, name, w: gap + cols * (tw + gap), h: gap + Math.ceil(list.length / cols) * (th + gap), tables, fixtures: [], items, more: list.every(p => p.more) }
+  }
+  const extra = [space('private', 'Private', places.filter(p => p.kind === 'private')), space('outside', 'Outside', places.filter(p => p.kind === 'walkin'))].filter(Boolean)
+  return { rooms: [...rooms, ...extra], types: { ...(c.types || {}), _space: SPACE_T } }
 }
+const SPACE_T = { name: 'Space', group: 'dining', shape: 'rect', w: 132, h: 72, seats: 0 }
 
 export function tablesOf(items, types) {
   return items.filter(i => i.kind === 'table').map(i => {
@@ -84,7 +96,8 @@ export function roomState(room, { events, roomDays, settings, win = null }) {
   const ow = o && !o.open ? winOf(o.start_time, o.end_time) : null
   // A block for a time only closes the room where it overlaps what is being checked.
   if (o && (o.open || !ow || !win || (ow[0] < win[1] && win[0] < ow[1]))) return { open: o.open, reason: o.open ? '' : ow ? `Closed ${clock(ow[0])} to ${clock(ow[1])}` : 'Closed today', override: true }
-  const closed = (settings.roomsClosedByDefault || []).includes(room.key)
+  // Rarely used spaces (More spaces) are closed unless opened for the day.
+  const closed = room.more || (settings.roomsClosedByDefault || []).includes(room.key)
   if (!room.tables.length) return { open: false, reason: 'No standard layout' }
   return { open: !closed, reason: closed ? 'Closed by default' : '' }
 }

@@ -125,7 +125,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     : day.reservations
   const mapCtx = { reservations: mapRes, tableState: day.tableState, meal: isRes ? mapMeal : ctx.meal, date, settings }
   const statusAt = (rk, tid) => tableStatus(rk, tid, { ...mapCtx, roomOpen: true })
-  const fits = r => r.tables.some(t => t.seats >= party && statusAt(r.key, t.id).status === 'open')
+  const fits = r => r.tables.some(t => (t.seats == null || t.seats >= party) && statusAt(r.key, t.id).status === 'open')
 
   const kind = isRes ? 'reservation' : mode
   const timeStates = useMemo(() => day.statesAt ? day.statesAt(isRes ? time : t0) : day.roomStates, [day, time, isRes, t0])
@@ -217,7 +217,7 @@ export function BookingModal({ mode = 'reservation', ctx, act, onClose, onSaved,
     if (on) return setPicks(picks.filter(p => !(p.room === room && p.id === t.id)))
     const pick = { room, id: t.id }
     if (multi) return setPicks([...picks, pick])
-    if (tb && tb.seats < party) return setAsk({ title: "This table won't fit that many guests", text: `Table ${tb.label} seats ${tb.seats}. The party is ${party}.`, okLabel: 'Book anyway', ok: () => setPicks([pick]) })
+    if (tb && tb.seats != null && tb.seats < party) return setAsk({ title: "This table won't fit that many guests", text: `Table ${tb.label} seats ${tb.seats}. The party is ${party}.`, okLabel: 'Book anyway', ok: () => setPicks([pick]) })
     setPicks([pick])
   }
   // An event in the room at the booking time still lets the room be picked; saving it takes a manager PIN.

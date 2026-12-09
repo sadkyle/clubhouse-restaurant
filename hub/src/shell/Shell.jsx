@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LeftChanges } from '../LeftChanges.jsx'
-import { useAccess, visibleTools, canUse, signOut, TOOLS } from '../lib/access.js'
+import { useAccess, visibleTools, canUse, signOut, TOOLS, hubAccess, dashAccess, myTools } from '../lib/access.js'
 import { shell, sb } from '../lib/supabase.js'
 import { useLocal, Sheet, Field } from '../ui.jsx'
 import { SignIn, SetPassword } from './SignIn.jsx'
@@ -102,6 +102,9 @@ function Bar({ acc, back }) {
 
 function Home({ acc, reorder }) {
   const tools = visibleTools(acc)
+  // No hub access and one tool: straight to that tool.
+  const only = acc.me && !hubAccess(acc.me) ? myTools(acc.me) : []
+  useEffect(() => { if (only.length === 1) openTool(only[0].path) }, [only.length === 1 && only[0].key]) // eslint-disable-line react-hooks/exhaustive-deps
   const [localOrder, setLocalOrder] = useLocal('shell.order', [])
   const saved = acc.me ? acc.me.tile_order || [] : localOrder
   const [order, setOrder] = useState(saved)
@@ -117,6 +120,7 @@ function Home({ acc, reorder }) {
   useEffect(() => { setWork(reorder ? list.map(t => t.key) : null) }, [reorder, list.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = work ? work.map(k => list.find(t => t.key === k)).filter(Boolean) : list
   const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff', staff: acc.me?.role === 'owner' || acc.me?.role === 'manager' }
+  if (only.length === 1) return null
   return (
     <div className={'shell' + (reorder ? ' reordering' : '')}>
       {reorder
@@ -126,7 +130,7 @@ function Home({ acc, reorder }) {
             <button className="hbtn primary" onClick={() => { save(work || list.map(t => t.key)); go('/', true) }}>Done</button>
           </header>
         : <Bar acc={acc} />}
-      {acc.session && acc.me && !reorder && <Dashboard acc={acc} can={can} />}
+      {acc.session && acc.me && !reorder && dashAccess(acc.me) && <Dashboard acc={acc} can={can} />}
       <main className="tilewrap">
         {shown.length
           ? <Tiles list={shown} reorder={reorder} onMove={setWork} />

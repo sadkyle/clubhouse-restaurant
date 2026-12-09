@@ -202,7 +202,7 @@ function SeatConfirm({ r, mode, ctx, act, srv, onBack, onEdit, onDone, inline })
             <Opts value={room} onChange={v => { setRoom(v); setTables([]) }} options={rooms.filter(x => x.tables.length && roomStates[x.key]?.open).map(x => ({ value: x.key, label: x.name }))} />
             {roomObj && <Opts multi value={tables} onChange={setTables} options={roomObj.tables.map(t => {
               const s = tableStatusFor(ctx, room, t.id, r.id, r.meal)
-              return { value: t.id, label: `${t.label} · ${t.seats}${s !== 'open' ? ` (${STATUS_LABEL[s].toLowerCase()})` : ''}`, disabled: s === 'sat' || s === 'blocked' }
+              return { value: t.id, label: `${t.label}${t.seats != null ? ` · ${t.seats}` : ''}${s !== 'open' ? ` (${STATUS_LABEL[s].toLowerCase()})` : ''}`, disabled: s === 'sat' || s === 'blocked' }
             })} />}
           </div>
         )}

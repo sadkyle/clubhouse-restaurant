@@ -44,7 +44,7 @@ function Chair({ x, y, rot, kind }) {
 function Table({ t, types, s, hl, onClick, room, numbers }) {
   const T = tinfo(t, types)
   const svc = isSvc(T)
-  const slots = T.combo && !t.sides ? comboChairs(t, types) : seatSlots(T, t.seats, t.seatRot, t.sides)
+  const slots = T.seats === 0 && T.name === 'Space' ? [] : T.combo && !t.sides ? comboChairs(t, types) : seatSlots(T, t.seats, t.seatRot, t.sides)
   const cc = chairCounts(t)
   const minD = Math.min(T.w, T.h)
   let fs = clamp(minD * 0.34, 9, 14)

@@ -121,6 +121,9 @@ function UserSheet({ user, onClose, onChanged }) {
     const next = a.includes(k) ? a.filter(x => x !== k) : [...a, k]
     return next.filter(x => { const p = PERMS.find(q => q.key === x); return !p || next.includes(p.tool) })
   })
+  // Two or more tools always come with the hub; with one tool the hub is optional.
+  const toolCount = apps.filter(k => TOOLS.some(t => t.key === k)).length
+  const hubOn = toolCount > 1 || apps.includes('hub')
   const pickRole = r => { setRole(r); if (r === 'public') setApps(a => a.filter(x => x !== 'reservations' && !PERMS.some(p => p.key === x))) }
 
   const save = async () => {
@@ -186,6 +189,17 @@ function UserSheet({ user, onClose, onChanged }) {
             <option value="public">Public view-only</option>
           </select>
         </Field>
+        <div>
+          <span className="lbl">Access</span>
+          <div className="appchecks">
+            <label className={'appcheck' + (hubOn ? ' on' : '')}>
+              <input type="checkbox" checked={hubOn} disabled={toolCount > 1} onChange={() => toggle('hub')} />Hub home screen
+            </label>
+            <label className={'appcheck' + (apps.includes('dashboard') ? ' on' : '')}>
+              <input type="checkbox" checked={apps.includes('dashboard')} onChange={() => toggle('dashboard')} />Manager dashboard
+            </label>
+          </div>
+        </div>
         <div>
           <span className="lbl">Apps</span>
           <div className="appchecks">

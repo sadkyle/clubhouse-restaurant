@@ -63,6 +63,12 @@ export function canEdit(me, tools, key) {
   return me.role === 'owner' || (me.role === 'manager' && (me.apps || []).includes(key))
 }
 
+// The hub itself (home screen) and the manager dashboard are granted in apps too.
+// Two or more tools always come with the hub; someone with one tool and no hub goes straight to that tool.
+export const myTools = me => TOOLS.filter(t => hasApp(me, t.key))
+export const hubAccess = me => !!me && (me.role === 'owner' || (me.apps || []).includes('hub') || myTools(me).length > 1)
+export const dashAccess = me => !!me && (me.role === 'owner' || (me.apps || []).includes('dashboard'))
+
 // Extra permissions that ride in apps without a tile. Each belongs to a tool.
 export const PERMS = [{ key: 'package-library', name: 'Package library', tool: 'function-sheets' }]
 export const hasPerm = (me, key) => !!me && (me.role === 'owner' || (me.role === 'manager' && (me.apps || []).includes(key)))

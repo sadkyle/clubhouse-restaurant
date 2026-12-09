@@ -197,7 +197,7 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
                 <option value={`${r.key}|`}>{r.name}, any table</option>
                 {r.tables.map(t => {
                   const s = tableStatus(r.key, t.id, { reservations: day.reservations.filter(x => x.id !== initial.id), tableState: day.tableState, roomOpen: true, meal, date })
-                  return <option key={t.id} value={`${r.key}|${t.id}`}>Table {t.label} · {t.seats} seats{s.status !== 'open' ? ` · ${STATUS_LABEL[s.status].toLowerCase()}` : ''}</option>
+                  return <option key={t.id} value={`${r.key}|${t.id}`}>{t.space ? t.label : `Table ${t.label}`}{t.seats != null ? ` · ${t.seats} seats` : ''}{s.status !== 'open' ? ` · ${STATUS_LABEL[s.status].toLowerCase()}` : ''}</option>
                 })}
               </optgroup>
             ))}
