@@ -16,6 +16,7 @@ loadEnv(join(HERE, '.env'))
 const E = process.env
 const CHECK = process.argv.includes('--check')
 const DAYS = Number(E.DAYS || 60)
+const LOGIN_URL = E.LOGIN_URL || 'https://app.foretees.com/v5/servlet/LoginPrompt?proshop&cn=applebrookgc'
 const GOLF_URL = E.GOLF_URL || 'https://app.foretees.com/v5/assets/legacy/proshop_welns2.htm'
 const DINING_URL = E.DINING_URL || 'https://app.foretees.com/dining_applebrookgc/'
 const INGEST_URL = E.INGEST_URL || 'https://rwwequdlmndyitlsyhjb.supabase.co/functions/v1/foretees-ingest'
@@ -80,9 +81,13 @@ async function signIn(page, label) {
 // Golf: Reports > Tee Time Export, every day of the range, read straight from the report table.
 async function golf(ctx) {
   const page = await ctx.newPage()
-  await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
+  // Start at the staff sign-in page; going straight to the pro shop page without a session gets "Access Error".
+  await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' })
   await signIn(page, 'golf')
-  if (!page.url().includes('proshop')) await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
+  await page.goto(GOLF_URL, { waitUntil: 'domcontentloaded' })
+  if (/access error/i.test(await page.locator('body').innerText().catch(() => ''))) {
+    await shot(page, 'golf-signin'); throw new Error('golf: ForeTees did not keep the sign in (check the login in .env)')
+  }
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
   let href = null
   for (let i = 0; i < 10 && !href; i++) {
@@ -235,5 +240,7 @@ main().catch(async e => {
   mkdirSync(LOGS, { recursive: true })
   writeFileSync(join(LOGS, 'last-error.txt'), `${new Date().toISOString()} ${e.step || ''}\n${e.stack || e.message}\n`)
   if (E.SYNC_KEY) await post({ error: e.message, step: e.step || '' }).catch(() => {})
-  process.exit(1)
+  // Let Node exit on its own (process.exit mid-cleanup trips a libuv assertion on Windows).
+  process.exitCode = 1
+  setTimeout(() => process.exit(1), 5000).unref()
 })
