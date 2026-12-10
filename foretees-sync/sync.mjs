@@ -16,8 +16,6 @@ loadEnv(join(HERE, '.env'))
 const E = process.env
 const CHECK = process.argv.includes('--check')
 const DAYS = Number(E.DAYS || 60)
-const DINING_USER = E.DINING_USER || E.FT_USER
-const DINING_PASS = E.DINING_PASS || E.FT_PASS
 const LOGIN_URL = E.LOGIN_URL || 'https://app.foretees.com/v5/servlet/LoginPrompt?proshop&cn=applebrookgc'
 const GOLF_URL = E.GOLF_URL || 'https://app.foretees.com/v5/assets/legacy/proshop_welns2.htm'
 const DINING_URL = E.DINING_URL || 'https://app.foretees.com/dining_applebrookgc/'
@@ -221,37 +219,34 @@ async function dining(ctx) {
     return route.fulfill({ response: resp })
   })
   const base = DINING_URL.replace(/#.*$/, '')
-  // The dining app keeps its own login (a dining staff account, separate from the pro shop login).
-  // Drop a saved dining token that belongs to anyone else, so the app asks for the dining login.
-  await page.goto(base, { waitUntil: 'domcontentloaded' })
-  const dropped = await page.evaluate(want => {
-    const claim = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user || '' } catch { return '' } }
-    const keys = Object.keys(localStorage).filter(k => k.startsWith('ft-dining-token'))
-    const main = keys.find(k => /^ft-dining-token_[^_]+$/.test(k))
-    if (!main || claim(localStorage.getItem(main) || '').toLowerCase() === want.toLowerCase()) return false
-    keys.forEach(k => localStorage.removeItem(k))
-    return true
-  }, DINING_USER).catch(() => false)
-  if (dropped) log('dining: cleared a saved login that was not the dining login')
-  await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
-  if (dropped) await page.reload({ waitUntil: 'domcontentloaded' })
-  if (CHECK) await shot(page, 'dining-1-start')
-  let signed = await signIn(page, 'dining', DINING_USER, DINING_PASS)
-  // No sign in box on the dining app: sign in on the ForeTees sign in page, then come back.
-  if (!signed && !got) {
-    await page.goto(LOGIN_URL.replace(/[?&]proshop\b/, '').replace('LoginPrompt&', 'LoginPrompt?'), { waitUntil: 'domcontentloaded' })
-    if (CHECK) await shot(page, 'dining-2-login')
-    signed = await signIn(page, 'dining', DINING_USER, DINING_PASS)
-    if (CHECK) await shot(page, 'dining-3-after')
+  // Same path as by hand: sign in, then Continue to Dining on the admin menu, which hands the dining site its login.
+  await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' })
+  await signIn(page, 'dining')
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  // An old saved dining login would win over the handoff, so clear it first.
+  await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ft-dining-token')).forEach(k => localStorage.removeItem(k))).catch(() => {})
+  let went = false
+  for (const f of page.frames()) {
+    went = await f.evaluate(() => {
+      const fm = [...document.forms].find(x => x.todo?.value === 'dining2')
+      if (!fm) return false
+      fm.target = '_top'
+      fm.submit()
+      return true
+    }).catch(() => false)
+    if (went) break
   }
-  if (signed) {
-    await page.goto(base + '#/reservations/upcoming', { waitUntil: 'domcontentloaded' })
-    await page.reload({ waitUntil: 'domcontentloaded' })
-  }
+  if (!went) { await shot(page, 'dining-1-menu'); throw new Error('dining: no Continue to Dining button on the admin menu') }
+  await page.waitForURL(/dining_/, { timeout: 45000 }).catch(() => {})
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  if (CHECK) await shot(page, 'dining-1-dashboard')
+  if (!/dining_/.test(page.url())) throw new Error('dining: Continue to Dining did not open the dining site')
+  log('dining: opened the dining site')
+  await page.evaluate(() => { location.hash = '#/reservations/upcoming' })
   for (let i = 0; i < 45 && !got; i++) await sleep(1000)
   if (CHECK) await shot(page, 'dining')
   await page.close()
-  if (!got) throw new Error(refused ? `dining: ForeTees said ${refused} (check the dining login)` : 'dining: the reservations list never loaded')
+  if (!got) throw new Error(refused ? `dining: ForeTees said ${refused}` : 'dining: the reservations list never loaded')
   if (got.error) throw new Error(`dining: ${got.error}`)
   // A refusal on one part still returns the others; only stop when the reservations themselves are missing.
   if (got.j?.success === false && !Array.isArray(got.j.results?.[got.resIdx]) && !Array.isArray(got.j.results?.[got.resIdx]?.results)) {
@@ -279,7 +274,6 @@ async function main() {
   if (!E.SYNC_KEY) throw Object.assign(new Error('SYNC_KEY missing from .env'), { step: 'setup' })
   if (!CHROME) throw Object.assign(new Error(WIN ? 'Chrome not found' : 'Chromium not found (apt install chromium)'), { step: 'setup' })
   log(`pulling ${FROM} to ${TO}`)
-  // Golf and dining sign in as different ForeTees users, so each gets its own browser profile (own cookies).
   const open = dir => chromium.launchPersistentContext(dir, {
     executablePath: CHROME, headless: E.HEADLESS === '1', viewport: { width: 1280, height: 900 },
     // On Windows with a visible window, park it off-screen so it never shows up while someone's working.
@@ -289,9 +283,7 @@ async function main() {
   let step = 'golf'
   try {
     const g = await golf(ctx)
-    await ctx.close().catch(() => {})
     step = 'dining'
-    ctx = await open(PROFILE + '-dining')
     const d = await dining(ctx)
     step = 'upload'
     const out = await post({ range: { from: FROM, to: TO }, golf: g, dining: d })

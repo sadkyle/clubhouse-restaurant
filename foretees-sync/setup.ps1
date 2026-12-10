@@ -17,23 +17,17 @@ if ($LASTEXITCODE) { throw 'npm install failed.' }
 
 # Login. Press Enter at a prompt to keep what's already saved.
 $envFile = Join-Path $here '.env'
-$vals = [ordered]@{ FT_USER = ''; FT_PASS = ''; DINING_USER = ''; DINING_PASS = ''; SYNC_KEY = ''; DAYS = '60'; HEADLESS = '1' }
+$vals = [ordered]@{ FT_USER = ''; FT_PASS = ''; SYNC_KEY = ''; DAYS = '60'; HEADLESS = '1' }
 if (Test-Path $envFile) {
   foreach ($line in Get-Content $envFile) { if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $vals[$matches[1]] = $matches[2] } }
 }
 if (-not $vals.SYNC_KEY) { throw 'SYNC_KEY is missing from .env. Use the zip Claude sent.' }
-$u = Read-Host 'ForeTees pro shop username'
+$u = Read-Host 'ForeTees username'
 if ($u) { $vals.FT_USER = $u.Trim() }
-$sp = Read-Host 'ForeTees pro shop password' -AsSecureString
+$sp = Read-Host 'ForeTees password' -AsSecureString
 $p = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sp))
 if ($p) { $vals.FT_PASS = $p }
 if (-not $vals.FT_USER -or -not $vals.FT_PASS) { throw 'ForeTees username and password are both needed.' }
-$du = Read-Host 'ForeTees dining username'
-if ($du) { $vals.DINING_USER = $du.Trim() }
-$dsp = Read-Host 'ForeTees dining password' -AsSecureString
-$dp = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($dsp))
-if ($dp) { $vals.DINING_PASS = $dp }
-if (-not $vals.DINING_USER -or -not $vals.DINING_PASS) { throw 'ForeTees dining username and password are both needed.' }
 
 function Save-Env {
   $text = ($vals.Keys | ForEach-Object { "$_=$($vals[$_])" }) -join "`n"
