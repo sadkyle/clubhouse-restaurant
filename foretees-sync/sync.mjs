@@ -189,7 +189,9 @@ async function dining(ctx) {
   let got = null
   let marked = false
   let refused = ''
-  await page.route('**/v5/servlet/API**', async route => {
+  // Watch the whole browser, since Continue to Dining may open the dining site in a new tab.
+  const API = '**/v5/servlet/API**'
+  await ctx.route(API, async route => {
     const req = route.request()
     let cmds
     try { cmds = JSON.parse(req.postData() || '') } catch { return route.continue() }
@@ -236,15 +238,33 @@ async function dining(ctx) {
     }).catch(() => false)
     if (went) break
   }
-  if (!went) { await shot(page, 'dining-1-menu'); throw new Error('dining: no Continue to Dining button on the admin menu') }
-  await page.waitForURL(/dining_/, { timeout: 45000 }).catch(() => {})
-  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
-  if (CHECK) await shot(page, 'dining-1-dashboard')
-  if (!/dining_/.test(page.url())) throw new Error('dining: Continue to Dining did not open the dining site')
+  if (!went) { await shot(page, 'dining-1-menu'); throw new Error('dining: no Dining Admin button on the admin menu') }
+  await sleep(2000)
+  await page.waitForLoadState('domcontentloaded').catch(() => {})
+  // Next page: "This will connect you with the ForeTees Dining system" and a Continue to Dining button.
+  // It may open dining in this tab or a new one; follow whichever happens.
+  let dpage = page
+  if (!/dining_/.test(page.url())) {
+    const btn = page.locator('input[type=submit], input[type=button], button, a').filter({ hasText: /continue to dining/i })
+      .or(page.locator('input[value*="Continue to Dining" i]')).first()
+    if (!(await btn.count())) { await shot(page, 'dining-1-connect'); throw new Error('dining: no Continue to Dining button') }
+    const popup = ctx.waitForEvent('page', { timeout: 45000 }).catch(() => null)
+    await btn.click()
+    const hit = await Promise.race([
+      page.waitForURL(/dining_/, { timeout: 45000 }).then(() => page).catch(() => null),
+      popup.then(async p => { if (p) await p.waitForURL(/dining_/, { timeout: 45000 }).catch(() => {}); return p }),
+    ])
+    if (hit) dpage = hit
+  }
+  await dpage.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  if (CHECK) await shot(dpage, 'dining-2-dashboard')
+  if (!/dining_/.test(dpage.url())) throw new Error('dining: Continue to Dining did not open the dining site')
   log('dining: opened the dining site')
-  await page.evaluate(() => { location.hash = '#/reservations/upcoming' })
+  await dpage.evaluate(() => { location.hash = '#/reservations/upcoming' })
   for (let i = 0; i < 45 && !got; i++) await sleep(1000)
-  if (CHECK) await shot(page, 'dining')
+  if (CHECK) await shot(dpage, 'dining')
+  await ctx.unroute(API).catch(() => {})
+  if (dpage !== page) await dpage.close().catch(() => {})
   await page.close()
   if (!got) throw new Error(refused ? `dining: ForeTees said ${refused}` : 'dining: the reservations list never loaded')
   if (got.error) throw new Error(`dining: ${got.error}`)
