@@ -52,8 +52,10 @@ export function teeRows(rows, now) {
   return out
 }
 
-// Dining reservation -> fields the hub owns from ForeTees. rooms: [{ key, name }].
-export function resFields(r, rooms, peopleByNum, now) {
+// Dining reservation -> fields the hub owns from ForeTees. rooms: [{ key, name }] (T's Tables rooms),
+// places: private spaces [{ name, aliases }] that sit as tiles in Reservations' Private room.
+// Guest Rooms bookings are overnight stays: kept for the dashboard, never in Reservations.
+export function resFields(r, rooms, peopleByNum, now, places = []) {
   const dt = String(r.dateTime || '')
   const day = isoDate(r.date || dt)
   const time = hhmm(r.time && /\d:\d/.test(r.time) ? r.time : dt)
@@ -61,7 +63,9 @@ export function resFields(r, rooms, peopleByNum, now) {
   const mp = String(r.mealPeriodName || '').toLowerCase()
   const meal = /dinner|supper|evening/.test(mp) ? 'dinner' : /lunch|breakfast|brunch/.test(mp) ? 'lunch' : mins(time) >= DINNER_START ? 'dinner' : 'lunch'
   const loc = String(r.locationName || '').trim()
-  const room = rooms.find(x => norm(x.name) === norm(loc))?.key || null
+  const place = places.find(p => [p.name, ...(p.aliases || [])].some(n => norm(n) === norm(loc)))
+  const room = rooms.find(x => norm(x.name) === norm(loc))?.key || (place ? 'private' : null)
+  const overnight = /guest\s*room/i.test(loc)
   const live = (r.details || []).filter(d => !d.cancelled)
   const lead = live.find(d => d.memberId) || live[0] || (r.details || [])[0] || {}
   const num = String(lead.member?.memNum || '').trim()
@@ -77,8 +81,9 @@ export function resFields(r, rooms, peopleByNum, now) {
     account_id: (num && peopleByNum[num]) || null,
     notes: [...new Set(notes)].join(' · '),
     event_name: String(r.eventName || '').trim(),
-    ft_location: loc, room,
-    kind: waitlist ? 'waitlist' : 'reservation',
+    ft_location: loc, room: overnight ? null : room,
+    tables: place && !overnight ? [place.name] : [],
+    kind: overnight ? 'overnight' : waitlist ? 'waitlist' : 'reservation',
     cancelled: !!r.cancelled,
     waitlist,
     source: 'foretees', synced_at: now,
@@ -92,17 +97,19 @@ export function resUpdate(cur, f) {
     service_date: f.service_date, time: f.time, meal: f.meal, party_size: f.party_size, name: f.name, booking_type: f.booking_type,
     account_id: f.account_id ?? cur.account_id, notes: f.notes, event_name: f.event_name, ft_event_id: f.ft_event_id, ft_location: f.ft_location, synced_at: f.synced_at,
   }
-  if (!cur.room && f.room) up.room = f.room
+  if (!cur.room && f.room) { up.room = f.room; if (!(cur.tables || []).length && f.tables.length) up.tables = f.tables }
+  if (f.kind === 'overnight') { up.kind = 'overnight'; up.room = null; up.tables = [] }
   const touched = ['seated', 'partial', 'finished', 'no_show'].includes(cur.status)
-  if (f.cancelled && !touched) up.status = 'cancelled'
-  else if (!f.cancelled && cur.status === 'cancelled') up.status = f.waitlist ? 'waitlist' : 'reserved'
-  else if (!touched && f.waitlist !== (cur.kind === 'waitlist')) { up.kind = f.kind; up.status = f.waitlist ? 'waitlist' : 'reserved' }
+  if (f.cancelled && !touched) { if (cur.status !== 'cancelled') { up.status = 'cancelled'; up.cancelled_by = 'foretees' } }
+  // Only bring back what ForeTees itself cancelled. A cancel made in the hub stays cancelled.
+  else if (!f.cancelled && cur.status === 'cancelled') { if (cur.cancelled_by === 'foretees') { up.status = f.waitlist ? 'waitlist' : 'reserved'; up.cancelled_by = null } }
+  else if (!touched && f.kind !== 'overnight' && f.waitlist !== (cur.kind === 'waitlist')) { up.kind = f.kind; up.status = f.waitlist ? 'waitlist' : 'reserved' }
   return up
 }
 
 export function resInsert(f) {
   const { diners, cancelled, waitlist, ...row } = f
-  return { ...row, status: cancelled ? 'cancelled' : waitlist ? 'waitlist' : 'reserved', created_by: 'ForeTees' }
+  return { ...row, status: cancelled ? 'cancelled' : waitlist ? 'waitlist' : 'reserved', cancelled_by: cancelled ? 'foretees' : null, created_by: 'ForeTees' }
 }
 
 // Free-text allergy field -> names. "Shellfish, peanuts and tree nuts" -> ["Shellfish", "Peanuts", "Tree nuts"]

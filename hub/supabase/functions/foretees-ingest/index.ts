@@ -81,10 +81,11 @@ Deno.serve(async (req) => {
       for (const c of chunks(nums)) people.push(...await must(res.from("people").select("id, member_number, dietary, allergens, ft_notes").in("member_number", c)) as any[]);
       const byNum: Record<string, string> = Object.fromEntries(people.map(p => [p.member_number, p.id]));
 
-      const fields = list.map(r => resFields(r, rooms, byNum, now)).filter(Boolean) as any[];
+      const places = await must(club.from("places").select("name, aliases").eq("kind", "private")) as any[];
+      const fields = list.map(r => resFields(r, rooms, byNum, now, places)).filter(Boolean) as any[];
       const ids = fields.map(f => f.ft_id);
       const existing: any[] = [];
-      for (const c of chunks(ids)) existing.push(...await must(res.from("reservations").select("id, ft_id, room, status, kind, account_id").in("ft_id", c)) as any[]);
+      for (const c of chunks(ids)) existing.push(...await must(res.from("reservations").select("id, ft_id, room, tables, status, kind, account_id, cancelled_by").in("ft_id", c)) as any[]);
       const byFt = new Map(existing.map(e => [Number(e.ft_id), e]));
 
       let added = 0, updated = 0;
@@ -107,7 +108,7 @@ Deno.serve(async (req) => {
         const ours = await must(res.from("reservations").select("id, ft_id").eq("source", "foretees").gte("service_date", from).lte("service_date", to).in("status", ["reserved", "waitlist"])) as any[];
         const seen = new Set(ids);
         const gone = ours.filter(o => !seen.has(Number(o.ft_id))).map(o => o.id);
-        for (const c of chunks(gone)) await must(res.from("reservations").update({ status: "cancelled", synced_at: now }).in("id", c));
+        for (const c of chunks(gone)) await must(res.from("reservations").update({ status: "cancelled", cancelled_by: "foretees", synced_at: now }).in("id", c));
         stats.removed = gone.length;
       }
       stats.reservations = fields.length; stats.added = added; stats.updated = updated;

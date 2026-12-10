@@ -170,7 +170,7 @@ export function ResForm({ ctx, act, initial, onClose, onSaved, onBlockTable, onW
     <Sheet title={isNew ? 'New reservation' : 'Edit reservation'} sub={`${fmtDate(date)} · ${meal === 'lunch' ? 'Lunch' : 'Dinner'}`} onClose={onClose} dirty={dirty} onSave={() => approve(save)}
       footer={<>
         {err && <span className="err" style={{ flexBasis: '100%' }}>{err}</span>}
-        <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        {isNew && <button className="btn big" style={{ flex: 1 }} onClick={onClose}>Cancel</button>}
         <button className="btn big primary" style={{ flex: 2.5 }} disabled={busy} onClick={() => approve(save)}>{needsPin ? 'Manager approval' : isNew ? 'Confirm reservation' : 'Save changes'}</button>
       </>}>
       <div className="stack">

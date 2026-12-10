@@ -175,6 +175,7 @@ a.brand.homelink { color: inherit; text-decoration: none; }
 .darrow { flex: none; }
 
 .dashgrid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.dgrouphd { grid-column: 1 / -1; margin: 6px 0 -4px; font-family: var(--serif); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 @media (min-width: 700px) { .dashgrid { grid-template-columns: 1fr 1fr; } }
 .dcard { background: var(--parch); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--sh-1); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .dcard.blank { padding: 8px 14px; box-shadow: none; background: transparent; border-style: dashed; color: var(--muted); font-size: 14px; }

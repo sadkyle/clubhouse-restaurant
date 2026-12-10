@@ -21,7 +21,7 @@ export function useDay(date) {
     const d = dateRef.current
     try {
       const [reservations, tableState, sections, roomDays, notes, events, shifts] = await Promise.all([
-        must(res.from('reservations').select('*').eq('service_date', d).order('time')),
+        must(res.from('reservations').select('*').eq('service_date', d).neq('kind', 'overnight').order('time')),
         must(res.from('table_state').select('*').eq('service_date', d)),
         must(res.from('sections').select('*').eq('service_date', d)),
         must(res.from('room_days').select('*').eq('service_date', d)),
@@ -145,7 +145,7 @@ export async function searchPeople(q, opts = {}) {
 // A read-only snapshot of another day, for booking ahead (statuses, caps and room closures on that date).
 export async function loadSnapshot(date) {
   const [reservations, tableState, roomDays, events] = await Promise.all([
-    must(res.from('reservations').select('*').eq('service_date', date).order('time')),
+    must(res.from('reservations').select('*').eq('service_date', date).neq('kind', 'overnight').order('time')),
     must(res.from('table_state').select('*').eq('service_date', date)),
     must(res.from('room_days').select('*').eq('service_date', date)),
     loadEvents(date),

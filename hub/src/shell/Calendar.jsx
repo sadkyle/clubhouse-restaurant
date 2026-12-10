@@ -44,7 +44,7 @@ export function CalendarPage({ acc, go }) {
       setSheetDays(await sheetDaysIn(ev.map(e => e.id)).catch(() => []))
       const ftIds = ev.map(e => e.ft_event_id).filter(Boolean)
       if (ftIds.length && can('reservations')) {
-        const { data } = await sb.schema('reservations').from('reservations').select('ft_event_id, party_size').in('ft_event_id', ftIds).not('status', 'in', '(cancelled,no_show)')
+        const { data } = await sb.schema('reservations').from('reservations').select('ft_event_id, party_size').in('ft_event_id', ftIds).neq('kind', 'overnight').not('status', 'in', '(cancelled,no_show)')
         const m = {}
         for (const r of data || []) { const x = m[r.ft_event_id] ||= { parties: 0, covers: 0 }; x.parties++; x.covers += r.party_size || 0 }
         setFtLists(m)

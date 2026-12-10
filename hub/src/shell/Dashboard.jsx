@@ -71,6 +71,20 @@ export function Dashboard({ acc, can }) {
         <Alerts list={wx?.alerts || []} day={day} />
         <Weather wx={wx} day={day} isToday={day === today} alerts={wx?.alerts || []} />
         <div className="dashgrid">
+          {(() => {
+            const g = data?.golf
+            const tag = g?.stale ? (g.sync.ok ? 'Not synced' : 'Sync failed') : g?.sample ? 'Sample' : ''
+            const when = g?.sync && new Date(g.sync.started_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+            return (
+              <Card title="Golf" empty={g?.stale ? `No tee times · ${tag}` : 'No tee times'} loading={!data} tag={tag}
+                stat={g?.players ? <><b>{g.players}</b> players · <b>{g.groups}</b> groups</> : null}>
+                {g?.players > 0 && <div className="dline"><b className="dtime">{short(g.first)}</b><span>First tee time</span><span className="dmute">Last {short(g.last)}</span></div>}
+                {g?.players > 0 && g.sync && <div className="dline"><span>{g.sync.ok ? 'Synced' : 'Sync failed'} {when}</span></div>}
+              </Card>
+            )
+          })()}
+          {can.staff && <StaffCard day={day} isToday={day === today} />}
+          {(can.calendar || can.reservations) && <h3 className="dgrouphd">Dining</h3>}
           {can.calendar && (() => {
             const ev = data?.events || []
             return (
@@ -89,19 +103,12 @@ export function Dashboard({ acc, can }) {
               </Card>
             )
           })}
-          {(() => {
-            const g = data?.golf
-            const tag = g?.stale ? (g.sync.ok ? 'Not synced' : 'Sync failed') : g?.sample ? 'Sample' : ''
-            const when = g?.sync && new Date(g.sync.started_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-            return (
-              <Card title="Golf" empty={g?.stale ? `No tee times · ${tag}` : 'No tee times'} loading={!data} tag={tag}
-                stat={g?.players ? <><b>{g.players}</b> players · <b>{g.groups}</b> groups</> : null}>
-                {g?.players > 0 && <div className="dline"><b className="dtime">{short(g.first)}</b><span>First tee time</span><span className="dmute">Last {short(g.last)}</span></div>}
-                {g?.players > 0 && g.sync && <div className="dline"><span>{g.sync.ok ? 'Synced' : 'Sync failed'} {when}</span></div>}
-              </Card>
-            )
-          })()}
-          {can.staff && <StaffCard day={day} isToday={day === today} />}
+          {can.reservations && data?.overnights?.length > 0 && (
+            <Card title="Overnights" loading={false} count={data.overnights.length}
+              stat={<><b>{data.overnights.length}</b> {data.overnights.length === 1 ? 'stay' : 'stays'} · <b>{data.overnights.reduce((n, o) => n + o.guests, 0)}</b> guests</>}>
+              {data.overnights.map(o => <div key={o.id} className="dline"><span>{o.who}</span><span className="dnum">{o.guests}</span></div>)}
+            </Card>
+          )}
         </div>
       </div>}
     </section>
@@ -256,7 +263,7 @@ function useDay(day, can) {
       ].sort((a, b) => (a.sort || '99').localeCompare(b.sort || '99'))
       const meals = {}
       for (const m of ['lunch', 'dinner']) {
-        const list = rs.filter(r => r.meal === m && r.kind !== 'waitlist' && !['cancelled', 'no_show'].includes(r.status))
+        const list = rs.filter(r => r.meal === m && r.kind !== 'waitlist' && r.kind !== 'overnight' && !['cancelled', 'no_show'].includes(r.status))
         meals[m] = {
           tables: list.length,
           covers: list.reduce((s, r) => s + (r.party_size || 0), 0),
@@ -284,9 +291,12 @@ function useDay(day, can) {
         // Stale: last ForeTees pull failed, or the Pi missed a run. It pulls hourly from 6 AM to 10 PM.
         stale: !!sync && (!sync.ok || Date.parse(sync.started_at) < lastPull(new Date(Date.now() - 20 * 60000)) - 75 * 60000),
       }
-      setD({ events, meals, golf })
+      // Guest room stays from ForeTees: shown on the dashboard only, never in Reservations.
+      const overnights = rs.filter(r => r.kind === 'overnight' && !['cancelled', 'no_show'].includes(r.status))
+        .map(r => ({ id: r.id, who: lastFirst(r.name || '').split(',')[0] || r.name, guests: r.party_size || 0 }))
+      setD({ events, meals, golf, overnights })
     }
-    load().catch(() => live && setD({ events: [], meals: { lunch: { tables: 0, covers: 0, flags: [] }, dinner: { tables: 0, covers: 0, flags: [] } }, golf: { players: 0 } }))
+    load().catch(() => live && setD({ events: [], meals: { lunch: { tables: 0, covers: 0, flags: [] }, dinner: { tables: 0, covers: 0, flags: [] } }, golf: { players: 0 }, overnights: [] }))
     return () => { live = false }
   }, [day, can.calendar, can.reservations])
   return d

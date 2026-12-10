@@ -252,7 +252,7 @@ function MenuTable({ head, blocks, onBlocks, timeCol, ro, st }) {
   const cols = timeCol ? 5 : 4
   return (
     <table className="fmenu">
-      <colgroup>{timeCol && <col style={{ width: '13%' }} />}<col /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '12%' }} /></colgroup>
+      <colgroup>{timeCol && <col style={{ width: '13%' }} />}<col /><col style={{ width: '11.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '12%' }} /></colgroup>
       <thead><tr>{timeCol && <th>TIME</th>}<th>{head}</th><th>PRICE</th><th>QTY</th><th>TOTAL</th></tr></thead>
       {blocks.map((b, bi) => (
         <tbody key={b.id} className="fblock">
