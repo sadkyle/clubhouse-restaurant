@@ -17,8 +17,11 @@ export function daysOf(ev) {
 // true keeps them all (the calendar filters them itself).
 // Outlook "Club Closed" entries are ignored: closures live in Reservations settings.
 const clubClosed = e => e.source === 'outlook' && /^\s*club\s+closed\b/i.test(e.title || '')
-export async function listEvents(from, to, { outlook = false } = {}) {
-  const rows = (await must(club.from('events').select('*').lte('start_date', to).gte('end_date', from).order('start_date').order('title'))).filter(e => !clubClosed(e))
+// Drafts (blank sheets with no title or time yet) stay off everything but Function Sheets.
+export async function listEvents(from, to, { outlook = false, drafts = false } = {}) {
+  let q = club.from('events').select('*').lte('start_date', to).gte('end_date', from)
+  if (!drafts) q = q.eq('draft', false)
+  const rows = (await must(q.order('start_date').order('title'))).filter(e => !clubClosed(e))
   if (outlook === true) return rows
   if (outlook === 'events' && rows.some(e => e.source === 'outlook')) {
     const tags = await eventTags().catch(() => ({}))
@@ -178,4 +181,78 @@ export async function floorTimes() {
 export async function saveFloorTime(layoutId, start, end) {
   if (!start && !end) { await must(club.from('floor_times').delete().eq('layout_id', layoutId)); return }
   await must(club.from('floor_times').upsert({ layout_id: layoutId, start_time: start || null, end_time: end || null }, { onConflict: 'layout_id' }))
+}
+
+// A blank function sheet's event: made at once, on the calendar once it has a title and a time.
+export async function createDraftEvent(date) {
+  return (await must(club.from('events').insert({ title: '', start_date: date, end_date: date, source: 'hub', draft: true }).select()))[0]
+}
+export const readyForCalendar = e => !!(String(e.title || '').trim() && e.start_time)
+
+// A single-day event moves to another date: its sheet moves with it.
+export async function moveSheetDay(eventId, from, to) {
+  if (from === to) return
+  await must(fs.from('sheets').update({ day: to }).eq('event_id', eventId).eq('day', from))
+}
+
+// T's Tables event plans with no calendar event linked, from today on.
+export async function unlinkedFloorPlans(from) {
+  const [rows, linked] = await Promise.all([
+    must(fp.from('layouts').select('id,name,data').eq('kind', 'layout')),
+    must(club.from('events').select('floor_id').not('floor_id', 'is', null)),
+  ])
+  const used = new Set(linked.map(x => x.floor_id))
+  return rows.filter(r => r.data?.event?.date && !used.has(r.id))
+    .map(r => {
+      const e = r.data.event
+      return { id: r.id, name: e.name || String(r.name || '').split('/').pop(), date: e.date, end: e.multi && e.endDate ? e.endDate : e.date, rooms: e.rooms || [], host: e.host || '' }
+    })
+    .filter(p => p.end >= from)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name)))
+}
+// A calendar event made from an unlinked floor plan, linked to it.
+export async function eventFromFloor(plan) {
+  const ev = (await must(club.from('events').insert({ title: plan.name, start_date: plan.date, end_date: plan.end, rooms: plan.rooms, host: plan.host, source: 'hub' }).select()))[0]
+  await linkFloor(ev.id, plan.id)
+  return getEvent(ev.id)
+}
+
+// Member search for sponsors: the same search Reservations uses, former members left out.
+export async function searchMembers(q) {
+  const s = String(q || '').trim()
+  if (s.length < 2) return []
+  const clean = s.replace(/[%_,()]/g, '')
+  const words = clean.split(/\s+/)
+  let query = club.from('members').select('id,first_name,last_name,preferred_name,member_number,email,phone,alt_phone,prefer_alt_phone,status').neq('status', 'former')
+  if (words.length > 1) query = query.ilike('first_name', `${words[0]}%`).ilike('last_name', `${words.slice(1).join(' ')}%`)
+  else query = query.or(`first_name.ilike.%${clean}%,last_name.ilike.%${clean}%,preferred_name.ilike.%${clean}%,member_number.ilike.${clean}%`)
+  const rows = await must(query.order('last_name').order('first_name').limit(8))
+  return rows
+}
+export const memberName = m => [m.preferred_name || m.first_name, m.last_name].filter(Boolean).join(' ')
+export const memberPhone = m => (m.prefer_alt_phone && m.alt_phone) || m.phone || m.alt_phone || ''
+
+// Hurricane Sheet weeks (fsheets.weeks), keyed by the Monday.
+export async function getWeek(monday) {
+  const rows = await must(fs.from('weeks').select('*').eq('week_start', monday).limit(1))
+  return rows[0] || null
+}
+export async function weeksIn(from, to) {
+  return must(fs.from('weeks').select('week_start,published_at').gte('week_start', from).lte('week_start', to))
+}
+export async function saveWeek(monday, data) {
+  return (await must(fs.from('weeks').upsert({ week_start: monday, data }, { onConflict: 'location_id,week_start' }).select()))[0]
+}
+export async function publishWeek(monday, data, by) {
+  return (await must(fs.from('weeks').upsert({ week_start: monday, data, published_at: new Date().toISOString(), published_by: by || null }, { onConflict: 'location_id,week_start' }).select()))[0]
+}
+
+// Every sheet day in a date range, with its event: { events, sheets: { eventId: { day: data } } }.
+export async function sheetsInRange(from, to) {
+  const rows = await must(fs.from('sheets').select('event_id,day,data').gte('day', from).lte('day', to))
+  const ids = [...new Set(rows.map(r => r.event_id))]
+  const events = ids.length ? await must(club.from('events').select('*').in('id', ids)) : []
+  const sheets = {}
+  for (const r of rows) (sheets[r.event_id] ||= {})[r.day] = r.data
+  return { events, sheets }
 }

@@ -3,7 +3,7 @@
 // alerts and table likes stay as they are. Terminated or cancelled members move to Former.
 import { useState } from 'react'
 import { Field, Sheet } from './ui.jsx'
-import { res, must } from './lib/supabase.js'
+import { res, must, members } from './lib/supabase.js'
 import { splitSuffix } from './lib/names.js'
 
 const FIELDS = [
@@ -63,7 +63,7 @@ function rowToPerson(r, map) {
 async function allNumbered() {
   const out = []
   for (let from = 0; ; from += 1000) {
-    const page = await must(res.from('people').select('id,member_number,status').not('member_number', 'is', null).range(from, from + 999))
+    const page = await must(members().select('id,member_number,status').not('member_number', 'is', null).range(from, from + 999))
     out.push(...page)
     if (page.length < 1000) return out
   }
@@ -119,7 +119,7 @@ export function ImportPanel({ onDone, bare }) {
       const list = plan.people
       for (let i = 0; i < list.length; i += 500) {
         setBusy(`Importing ${Math.min(i + 500, list.length)} of ${list.length}…`)
-        await must(res.from('people').upsert(list.slice(i, i + 500), { onConflict: 'member_number' }))
+        await must(members().upsert(list.slice(i, i + 500), { onConflict: 'member_number' }))
       }
       setMsg(`Imported ${list.length} members.`)
       setPlan(null); setFile(null); setRows([]); onDone?.()
@@ -130,11 +130,11 @@ export function ImportPanel({ onDone, bare }) {
   async function clearSamples() {
     setBusy('Removing sample entries…')
     try {
-      const sample = await must(res.from('people').select('id').like('member_number', 'SAMPLE-%'))
+      const sample = await must(members().select('id').like('member_number', 'SAMPLE-%'))
       const ids = sample.map(p => p.id)
       if (ids.length) {
         await must(res.from('reservations').delete().in('account_id', ids))
-        await must(res.from('people').delete().in('id', ids))
+        await must(members().delete().in('id', ids))
       }
       await must(res.from('servers').delete().like('name', 'Sample Server%'))
       setMsg('Sample entries removed.'); onDone?.()

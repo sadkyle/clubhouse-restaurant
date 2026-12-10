@@ -60,7 +60,7 @@ function Routes({ acc }) {
     if (!canUse(acc.me, acc.tools, 'calendar')) return <Redirect to={acc.session ? '/' : '/sign-in?next=/calendar'} />
     return <CalendarPage acc={acc} go={go} />
   }
-  const fsm = path.match(/^\/function-sheets(?:\/((?:[0-9a-f-]{36}|packages|settings|packet|invoices)(?:\/[0-9a-f-]{36})?))?$/)
+  const fsm = path.match(/^\/function-sheets(?:\/((?:[0-9a-f-]{36}|packages|settings|packet|invoices|events)(?:\/[0-9a-f-]{36})?))?$/)
   if (fsm) {
     if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path + window.location.search)} />
     return <FunctionSheets acc={acc} go={go} sub={fsm[1]} />

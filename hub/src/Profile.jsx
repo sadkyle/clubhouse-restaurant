@@ -2,7 +2,7 @@
 // Managers see everything and can edit. Everyone else sees name, dietary, preferences and celebrations.
 // Family: short profiles (name, birth date, dietary, preferences) linked to a member with family_of.
 import { useEffect, useState } from 'react'
-import { res, must } from './lib/supabase.js'
+import { must, members } from './lib/supabase.js'
 import { Sheet, Field } from './ui.jsx'
 import { PersonSheet } from './Sheets.jsx'
 import { PersonPicker, STATUS_NOTE } from './People.jsx'
@@ -18,7 +18,7 @@ const fmtD = d => (d ? new Date(d + 'T12:00').toLocaleDateString('en-US', { mont
 export async function loadFamily(p) {
   if (!p?.id) return []
   const head = p.family_of || p.id
-  const rows = await must(res.from('people').select('*').or(`id.eq.${head},family_of.eq.${head}`))
+  const rows = await must(members().select('*').or(`id.eq.${head},family_of.eq.${head}`))
   return rows.sort((a, b) => (a.id === head ? -1 : b.id === head ? 1 : lf(a).localeCompare(lf(b))))
 }
 
@@ -45,7 +45,7 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
     let live = true
     ;(async () => {
       try {
-        const fresh = await must(res.from('people').select('*').eq('id', person.id))
+        const fresh = await must(members().select('*').eq('id', person.id))
         if (live && fresh[0]) setP(fresh[0])
         const f = await loadFamily(fresh[0] || person)
         if (live) setFam(f)
@@ -103,7 +103,7 @@ export function ProfileSheet({ person, ctx, onClose, onChanged }) {
             <div style={{ padding: '6px 10px' }}>
               <PersonPicker autoFocus search={{ status: 'member' }} placeholder="Search members"
                 onPick={async m => {
-                  try { await must(res.from('people').update({ family_of: (fam[0] || p).id }).eq('id', m.id).select()); setLinking(false); changed() } catch (e) { setErr(e.message) }
+                  try { await must(members().update({ family_of: (fam[0] || p).id }).eq('id', m.id).select()); setLinking(false); changed() } catch (e) { setErr(e.message) }
                 }} />
             </div>
           )}
@@ -133,13 +133,13 @@ function FamilySheet({ row, head, canDelete, list, onClose, onSaved }) {
     const data = { first_name: f.first_name.trim(), last_name: f.last_name.trim(), birthday: f.birthday || null, preferences: f.preferences || '',
       ...dietRow(diet) }
     try {
-      if (row.id) await must(res.from('people').update(data).eq('id', row.id).select())
-      else await must(res.from('people').insert({ ...data, status: 'family', family_of: head.family_of || head.id }).select())
+      if (row.id) await must(members().update(data).eq('id', row.id).select())
+      else await must(members().insert({ ...data, status: 'family', family_of: head.family_of || head.id }).select())
       onSaved(); onClose()
     } catch (e) { setErr(e.message) }
   }
   const unlink = async () => {
-    try { await must(res.from('people').update({ family_of: null }).eq('id', row.id).select()); onSaved(); onClose() } catch (e) { setErr(e.message) }
+    try { await must(members().update({ family_of: null }).eq('id', row.id).select()); onSaved(); onClose() } catch (e) { setErr(e.message) }
   }
   return (
     <Sheet title={row.id ? `${f.first_name} ${f.last_name}`.trim() : `Family of ${head.first_name || ''} ${head.last_name || ''}`.trim()} onClose={onClose}

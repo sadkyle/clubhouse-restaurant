@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { getEvent, sheetsFor, saveSheet, saveEvent, diningRooms, daysOf, createInvoice } from '../lib/club.js'
+import { getEvent, sheetsFor, saveSheet, saveEvent, deleteEvent, diningRooms, daysOf, createInvoice, getWeek, moveSheetDay, readyForCalendar, searchMembers, memberName, memberPhone } from '../lib/club.js'
 import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
-import { Sheet, Switch, ExitApp } from '../ui.jsx'
+import { Sheet, Switch, ExitApp, SaveAsk } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, newBlock, lineRange, money, charges, showRange, uid, num, FONTS, KINDS } from './model.js'
 import { useFsSettings, usePlaces } from './settings.js'
+import { mondayOf, timesIn } from './hurricane.js'
+import { emailPacket } from './send.js'
 import { Builder } from './Builder.jsx'
 
 const ordinalDate = d => {
@@ -18,6 +20,8 @@ const ordinalDate = d => {
 const KIND_LABEL = { head: 'H', sub: 'C', item: 'D' }
 const KIND_NAME = { head: 'Heading', sub: 'Course', item: 'Dish' }
 const params = () => new URLSearchParams(window.location.search)
+// Line, block and charge ids in order: a change here is structural (add, remove, move) and always gets its own undo step.
+const shape = d => [...d.blocks.map(b => b.id + ':' + b.lines.map(l => l.id + l.kind).join(',')), d.bev.map(l => l.id + l.kind).join(','), (d.charges || []).map(c => c.id).join(',')].join('|')
 
 // Unsaved sheet work left when the window closed.
 registerResolver('fsheet', {
@@ -32,33 +36,54 @@ registerResolver('fsheet', {
 })
 
 // One event, one sheet per day. The sheet is a fillable copy of T's Word layout.
+// Sheets in an unpublished week save on their own (drafts). A published week opens read-only:
+// Edit asks first, then changes wait for Save.
 export function SheetEditor({ acc, go, eventId }) {
-  const ro = !canEdit(acc.me, acc.tools, 'function-sheets')
+  const editor = canEdit(acc.me, acc.tools, 'function-sheets')
   const st = useFsSettings()
   const places = usePlaces()
   const [ev, setEv] = useState(null)
   const [rooms, setRooms] = useState([])
   const [sheets, setSheets] = useState({})
   const [day, setDay] = useState(() => params().get('day') || '')
-  const [state, setState] = useState('')  // '', 'saving', 'saved', error text
-  const [modal, setModal] = useState(() => (params().get('build') && !ro ? 'build' : null)) // 'event' | 'build' | 'more' | { charge }
+  const [state, setState] = useState('')  // '', 'saving', 'saved', 'unsaved', error text
+  const [modal, setModal] = useState(() => (params().get('build') && editor ? 'build' : null)) // 'event' | 'build' | 'more' | 'unlock' | 'leave' | 'sent' | 'add' | { charge }
+  const [published, setPublished] = useState(null) // the week's published_at, once known
+  const [unlocked, setUnlocked] = useState(false)
+  const [, setTick] = useState(0)
   const [err, setErr] = useState('')
   const timers = useRef({})
   const norm = useRef({}) // day -> { src, st, data }, so unsaved defaults keep stable ids between renders
+  const hist = useRef({ past: [], future: [], at: 0 })
+  const fresh = useRef(new Set()) // days that had no sheet when opened: a new sheet in a published week needs no unlock
+  const live = useRef({ ev: null, sheets: {} })
+  live.current = { ev, sheets }
 
   useEffect(() => {
-    let live = true
+    let on = true
     Promise.all([getEvent(eventId), sheetsFor(eventId), diningRooms().catch(() => [])]).then(([e, ss, rs]) => {
-      if (!live) return
+      if (!on) return
       if (!e) { setErr('This event is gone.'); return }
       setEv(e); setRooms(rs)
       setSheets(Object.fromEntries(ss.map(s => [s.day, s.data])))
       savedCopy.current = { sheets: Object.fromEntries(ss.map(s => [s.day, s.data])), event: e }
       const days = daysOf(e)
+      fresh.current = new Set(days.filter(d => !ss.some(s => s.day === d)))
       setDay(d => (days.includes(d) ? d : days[0]))
     }).catch(x => setErr(x.message))
-    return () => { live = false }
+    return () => { on = false }
   }, [eventId])
+  // Is this day's week published?
+  useEffect(() => {
+    if (!day) return
+    let on = true
+    getWeek(mondayOf(day)).then(w => on && setPublished(w?.published_at || '')).catch(() => on && setPublished(''))
+    return () => { on = false }
+  }, [day])
+
+  const locked = !!published && !unlocked && !fresh.current.has(day)
+  const ro = !editor || published == null || locked
+  const auto = !published || fresh.current.has(day) // drafts and brand-new sheets save on their own
 
   // Pending saves: key -> { fn, kind, day?, value }. Saved copies are what the cloud holds.
   const pend = useRef(new Map())
@@ -74,16 +99,25 @@ export function SheetEditor({ acc, go, eventId }) {
     } catch (e) { setState(e.message); throw e }
   }
   const flush = () => Promise.all([...pend.current.keys()].map(run))
-  // Leaving the editor (Back, another page) saves what's pending instead of dropping it.
-  useEffect(() => () => { Object.values(timers.current).forEach(clearTimeout); flush().catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const autoRef = useRef(auto)
+  autoRef.current = auto
+  // Leaving the editor: drafts save what's pending; a blank draft event nobody filled in goes away.
+  useEffect(() => () => {
+    Object.values(timers.current).forEach(clearTimeout)
+    if (autoRef.current) flush().catch(() => {})
+    const { ev: e, sheets: ss } = live.current
+    if (e?.draft && !String(e.title || '').trim() && !Object.keys(ss).length) deleteEvent(e.id).catch(() => {})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const later = (key, fn, kind, value, d) => {
     clearTimeout(timers.current[key])
-    setState('saving')
     pend.current.set(key, { fn, kind, value, day: d })
-    timers.current[key] = setTimeout(() => { run(key).catch(() => {}) }, 700)
+    if (autoRef.current) {
+      setState('saving')
+      timers.current[key] = setTimeout(() => { run(key).catch(() => {}) }, 700)
+    } else setState('unsaved')
   }
   useUnsaved('fsheet-' + eventId, {
-    autosave: true,
+    autosave: auto,
     dirty: () => pend.current.size > 0,
     save: flush,
     stash: () => {
@@ -96,33 +130,128 @@ export function SheetEditor({ acc, go, eventId }) {
     },
   })
 
+  // Undo and redo: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y, and the header buttons.
+  const undoRef = useRef(null), redoRef = useRef(null)
+  useEffect(() => {
+    const key = e => {
+      if (!(e.ctrlKey || e.metaKey) || document.querySelector('.scrim')) return
+      const k = e.key.toLowerCase()
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoRef.current?.() } else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redoRef.current?.() }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+
   if (err) return <Frame go={go}><div className="formerr" style={{ margin: 24 }}>{err}</div></Frame>
   if (!ev) return <Frame go={go} />
 
   const days = daysOf(ev)
   const cached = norm.current[day]
   const data = cached && cached.src === sheets[day] && cached.st === st ? cached.data : (norm.current[day] = { src: sheets[day], st, data: sheets[day] ? normalize(sheets[day], st) : blankSheet(st) }).data
-  const roomNames = ev.rooms.map(k => rooms.find(r => r.key === k)?.name || k).join(', ')
+  const roomNames = (ev.rooms || []).map(k => rooms.find(r => r.key === k)?.name || k).join(', ')
+
+  // Undo history: a snapshot before each change. Typing in one spot within a second is one step.
+  const snap = (force, sig) => {
+    const h = hist.current, now = Date.now()
+    if (!force && now - h.at < 1000 && h.sig === sig) { h.at = now; return }
+    h.past.push({ day, sheet: sheets[day] ?? null, ev })
+    if (h.past.length > 200) h.past.shift()
+    h.future = []; h.at = now; h.sig = sig
+    setTick(t => t + 1)
+  }
+  const putSheet = (d, next) => {
+    norm.current[d] = { src: next, st, data: next }
+    setSheets(s => ({ ...s, [d]: next }))
+    if (next) later('sheet-' + d, () => saveSheet(ev.id, d, next), 'sheet', next, d)
+  }
+  // A draft event lands on the calendar once it has a title and a time.
+  const putEvent = next => {
+    if (next.draft && readyForCalendar(next)) next = { ...next, draft: false }
+    setEv(next)
+    later('event', () => saveEvent(next).then(s => { if (s) setEv(x => (x && x.id === s.id ? { ...x, draft: s.draft } : x)) }), 'event', next)
+  }
   const setData = fn => {
+    if (ro) return
     const next = fn(data)
-    norm.current[day] = { src: next, st, data: next }
-    setSheets(s => ({ ...s, [day]: next }))
-    const d = day
-    later('sheet-' + d, () => saveSheet(ev.id, d, next), 'sheet', next, d)
+    snap(shape(next) !== shape(data), 'sheet:' + day)
+    putSheet(day, next)
+    // Timing typed on a sheet gives an event with no times its times.
+    if (next.timing !== data.timing && !ev.start_time && day === ev.start_date) {
+      const t = timesIn(next.timing)
+      if (t) putEvent({ ...ev, start_time: t[0], end_time: t[1] || null })
+    }
   }
   const setEvField = (k, v) => {
-    const next = { ...ev, [k]: v }
-    setEv(next)
-    later('event', () => saveEvent(next), 'event', next)
+    if (ro) return
+    snap(false, 'ev:' + k)
+    putEvent({ ...ev, [k]: v })
   }
-  const pickDay = d => { setDay(d); window.history.replaceState(null, '', `?day=${d}`) }
+  const setEvFields = patch => {
+    if (ro) return
+    snap(true, 'ev')
+    putEvent({ ...ev, ...patch })
+  }
+  const restore = (from, to) => {
+    const h = hist.current
+    const s = h[from].pop()
+    if (!s) return
+    h[to].push({ day: s.day, sheet: sheets[s.day] ?? null, ev })
+    h.at = 0
+    if (s.day !== day) pickDay(s.day)
+    putSheet(s.day, s.sheet)
+    if (JSON.stringify(s.ev) !== JSON.stringify(ev)) putEvent(s.ev)
+    setTick(t => t + 1)
+  }
+  const undo = () => restore('past', 'future')
+  const redo = () => restore('future', 'past')
+  undoRef.current = ro ? null : undo
+  redoRef.current = ro ? null : redo
+
+  // Single-day events: the date on the sheet moves the event and its sheet.
+  const setDate = async d => {
+    if (ro || !d || d === day || days.length > 1) return
+    try {
+      await flush()
+      await saveEvent({ ...ev, start_date: d, end_date: d })
+      if (savedCopy.current.sheets[day] !== undefined) await moveSheetDay(ev.id, day, d)
+      const ss = { ...sheets }; if (ss[day] !== undefined) { ss[d] = ss[day]; delete ss[day] }
+      savedCopy.current.sheets = Object.fromEntries(Object.entries(savedCopy.current.sheets).map(([k, v]) => [k === day ? d : k, v]))
+      hist.current = { past: [], future: [], at: 0 }
+      setSheets(ss); setEv(x => ({ ...x, start_date: d, end_date: d })); pickDay(d)
+    } catch (e) { setState(e.message) }
+  }
+
+  // The wizard's answers: a new date moves the event first, then the event fields and the sheet land together (one undo step).
+  const wizardDone = async (next, patch = {}) => {
+    const { start_date, end_date, ...rest } = patch // eslint-disable-line no-unused-vars
+    let d = day
+    if (start_date && start_date !== day && days.length === 1) { await setDate(start_date); d = start_date }
+    snap(true, 'wizard')
+    putEvent({ ...ev, ...rest, ...(d !== ev.start_date ? { start_date: d, end_date: d } : {}) })
+    putSheet(d, next)
+    setModal(null); window.history.replaceState(null, '', `?day=${d}`)
+  }
+  const pickDay = d => { setDay(d); setUnlocked(false); window.history.replaceState(null, '', `?day=${d}`) }
   const close = () => { setModal(null); window.history.replaceState(null, '', `?day=${day}`) }
+  const back = () => (pend.current.size && !auto ? setModal('leave') : go('/function-sheets'))
+  const save = async () => {
+    try {
+      await flush()
+      if (published && st.emailPackets) setModal('sent')
+    } catch { /* state shows the error */ }
+  }
+  const dirty = pend.current.size > 0
+  const h = hist.current
 
   return (
-    <Frame go={go} title={ev.title} right={<>
-      {state && <span className="savest">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state}</span>}
-      {!ro && <button className="hbtn" onClick={() => setModal('build')}>Builder</button>}
-      {!ro && <button className="hbtn" onClick={() => setModal('more')}>More</button>}
+    <Frame go={go} onBack={back} title={ev.title || 'New event'} right={<>
+      {state && <span className="savest">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'unsaved' ? 'Unsaved' : state}</span>}
+      {!ro && <button className="hbtn icon" aria-label="Undo" disabled={!h.past.length} onClick={undo}>↶</button>}
+      {!ro && <button className="hbtn icon" aria-label="Redo" disabled={!h.future.length} onClick={redo}>↷</button>}
+      {editor && locked && <button className="hbtn" onClick={() => setModal('unlock')}>Edit</button>}
+      {!ro && <button className={'hbtn' + (dirty && !auto ? ' primary' : '')} disabled={!dirty} onClick={save}>Save</button>}
+      {!ro && <button className="hbtn hide-sm" onClick={() => setModal('build')}>Event Wizard</button>}
+      {editor && <button className="hbtn" onClick={() => setModal('more')}>More</button>}
     </>}>
       {days.length > 1 && (
         <nav className="daytabs" role="tablist">
@@ -131,17 +260,35 @@ export function SheetEditor({ acc, go, eventId }) {
       )}
       <datalist id="fsplaces">{places.map(p => <option key={p} value={p} />)}</datalist>
       <div className="paperwrap">
-        <Paper ro={ro} st={st} day={day} data={data} head={ev} onHead={setEvField} roomNames={roomNames} setData={setData} onOpenCharge={c => setModal({ charge: c })} />
+        <Paper ro={ro} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
+          onOpenCharge={c => setModal({ charge: c })} onAddCharge={() => setModal('add')} />
       </div>
 
+      {modal === 'unlock' && (
+        <Sheet title="This packet has already been published. Edit anyway?" onClose={close}
+          footer={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" onClick={() => { setUnlocked(true); close() }}>Edit</button></>} />
+      )}
+      {modal === 'leave' && (
+        <SaveAsk onCancel={close} onDiscard={() => { pend.current.clear(); go('/function-sheets') }}
+          onSave={async () => { await flush(); go('/function-sheets') }} />
+      )}
+      {modal === 'sent' && (
+        <Sheet title="Saved. Send the update?" onClose={close}
+          footer={<>
+            <button className="btn" onClick={close}>Not now</button>
+            <button className="btn" onClick={async () => { close(); await emailPacket({ week: mondayOf(day), eventId: ev.id, day }).catch(e => setState(e.message)) }}>Send this sheet</button>
+            <button className="btn primary" onClick={async () => { close(); await emailPacket({ week: mondayOf(day) }).catch(e => setState(e.message)) }}>Resend packet</button>
+          </>} />
+      )}
       {modal === 'event' && <EventSheet event={ev} rooms={rooms} date={ev.start_date} onClose={close}
         onSaved={e => { setEv(e); close(); if (!daysOf(e).includes(day)) pickDay(daysOf(e)[0]) }}
         onDeleted={() => go('/function-sheets')} />}
       {modal === 'more' && (
         <Sheet title="More" onClose={close}>
           <div className="stack">
-            {ev.source !== 'outlook' && <button className="btn big" onClick={() => setModal('event')}>Event details</button>}
-            <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>
+            {!ro && ev.source !== 'outlook' && <button className="btn big" onClick={() => setModal('event')}>Event details</button>}
+            {!ro && <button className="btn big show-sm" onClick={() => setModal('build')}>Event Wizard</button>}
+            {!ro && <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>}
             <button className="btn big" onClick={async () => { close(); download(await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title }), fileName(`${ev.title} ${day}`) + '.docx') }}>Word</button>
             <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print or PDF</button>
             <button className="btn big" onClick={async () => {
@@ -152,8 +299,13 @@ export function SheetEditor({ acc, go, eventId }) {
           </div>
         </Sheet>
       )}
-      {modal === 'build' && <Builder ev={ev} data={data} roomNames={roomNames} places={places} onClose={close}
-        onDone={next => { setData(() => next); close() }} />}
+      {modal === 'build' && <Builder ev={ev} data={data} rooms={rooms} roomNames={roomNames} places={places} onClose={close}
+        onDone={wizardDone} />}
+      {modal === 'add' && <AddCharge st={st} onClose={close}
+        onPick={p => {
+          if (p && num(p.amount) != null) { setData(x => ({ ...x, charges: [...x.charges, { id: uid(), label: p.label, src: 'fixed', amount: String(p.amount), house: !!p.house, tax: p.tax || 0 }] })); close() }
+          else setModal({ charge: { id: uid(), label: p?.label || '', src: 'fixed', amount: '', house: !!p?.house, tax: p?.tax || 0, isNew: true } })
+        }} />}
       {modal?.charge && <ChargeSheet row={modal.charge} st={st} calc={charges(data, st).rows.find(r => r.id === modal.charge.id)} onClose={close}
         onSave={row => { setData(x => ({ ...x, charges: x.charges.some(c => c.id === row.id) ? x.charges.map(c => (c.id === row.id ? row : c)) : [...x.charges, row] })); close() }}
         onRemove={() => { setData(x => ({ ...x, charges: x.charges.filter(c => c.id !== modal.charge.id) })); close() }} />}
@@ -161,8 +313,61 @@ export function SheetEditor({ acc, go, eventId }) {
   )
 }
 
-// The printed sheet. head holds the event fields (title, contact, phone, email, sponsor, guest_count); onHead edits them.
-export function Paper({ ro, st, day, data, head, onHead, roomNames = '', setData, onOpenCharge, invoice }) {
+// Additional charges: the saved list from Settings, or a custom one.
+function AddCharge({ st, onClose, onPick }) {
+  const list = st.presets || []
+  return (
+    <Sheet title="Additional charges" onClose={onClose}>
+      <div className="fspick">
+        {list.map((p, i) => (
+          <button key={i} onClick={() => onPick(p)}><b>{p.label}</b><small>{num(p.amount) != null ? money(num(p.amount)) : ''}</small></button>
+        ))}
+        <button onClick={() => onPick(null)}><b>Custom charge</b><small /></button>
+      </div>
+    </Sheet>
+  )
+}
+
+// Member Sponsor: type to search the member list; picking a member asks whether to fill in their email and phone.
+function SponsorCell({ value, onPick, onText }) {
+  const [q, setQ] = useState(null) // text while typing
+  const [hits, setHits] = useState([])
+  const [ask, setAsk] = useState(null)
+  const seq = useRef(0)
+  useEffect(() => {
+    if (q == null || q.trim().length < 2) { setHits([]); return }
+    const n = ++seq.current
+    const t = setTimeout(() => searchMembers(q).then(r => n === seq.current && setHits(r)).catch(() => {}), 180)
+    return () => clearTimeout(t)
+  }, [q])
+  const shown = q ?? value ?? ''
+  return (
+    <span className="spons">
+      <input className="cell" value={shown} aria-label="Member sponsor" spellCheck={false}
+        onFocus={() => setQ(value || '')} onChange={e => { setQ(e.target.value); onText(e.target.value) }}
+        onBlur={() => setTimeout(() => { setQ(null); setHits([]) }, 160)} />
+      {!!hits.length && q != null && (
+        <span className="spolist" role="listbox">
+          {hits.map(m => (
+            <button key={m.id} type="button" role="option" onMouseDown={e => e.preventDefault()} onClick={() => { setQ(null); setHits([]); setAsk(m) }}>
+              <b>{memberName(m)}</b><small>{m.member_number ? `#${m.member_number}` : ''}</small>
+            </button>
+          ))}
+        </span>
+      )}
+      {ask && (
+        <Sheet title={memberName(ask)} onClose={() => setAsk(null)}
+          footer={<>
+            <button className="btn" onClick={() => { onPick(ask, false); setAsk(null) }}>Add manually</button>
+            <button className="btn primary" onClick={() => { onPick(ask, true); setAsk(null) }}>Autofill email and phone</button>
+          </>} />
+      )}
+    </span>
+  )
+}
+// onHeadMany (sheet editor only) turns Member Sponsor into a member search; onDate lets a single-day event change its date.
+export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice }) {
+  const pickSponsor = (m, fill) => onHeadMany({ sponsor: memberName(m), member_id: m.id, ...(fill ? { email: m.email || '', phone: memberPhone(m) } : {}) })
   return (
     <article className={'paper' + (ro ? ' ro' : '') + (invoice ? ' inv' : '')} style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
       {invoice && <h1 className="invtitle">INVOICE</h1>}
@@ -170,7 +375,7 @@ export function Paper({ ro, st, day, data, head, onHead, roomNames = '', setData
         <tbody>
           <tr>
             <td><span>Event:</span> <Cell ro={ro} bold value={head.title} onChange={v => onHead('title', v)} /></td>
-            <td><span>Date:</span> {day ? ordinalDate(day) : ''}</td>
+            <td><span>Date:</span> {!ro && onDate ? <input className="cell datecell" type="date" aria-label="Date" value={day} onChange={e => onDate(e.target.value)} /> : day ? ordinalDate(day) : ''}</td>
             <td><span>Timing:</span> <Cell ro={ro} value={data.timing} onChange={v => setData(x => ({ ...x, timing: v }))} multi /></td>
           </tr>
           <tr>
@@ -179,7 +384,9 @@ export function Paper({ ro, st, day, data, head, onHead, roomNames = '', setData
           </tr>
           <tr>
             <td colSpan={2}><span>Contact:</span> <Cell ro={ro} value={head.contact} onChange={v => onHead('contact', v)} /></td>
-            <td><span>Member Sponsor:</span> <Cell ro={ro} value={head.sponsor} onChange={v => onHead('sponsor', v)} multi /></td>
+            <td><span>Member Sponsor:</span> {!ro && onHeadMany
+              ? <SponsorCell value={head.sponsor} onPick={pickSponsor} onText={v => onHeadMany({ sponsor: v, member_id: null })} />
+              : <Cell ro={ro} value={head.sponsor} onChange={v => onHead('sponsor', v)} multi />}</td>
           </tr>
           <tr>
             <td colSpan={2}><span>Phone:</span> <Cell ro={ro} value={head.phone} onChange={v => onHead('phone', v)} /></td>
@@ -199,17 +406,17 @@ export function Paper({ ro, st, day, data, head, onHead, roomNames = '', setData
         </tbody>
       </table>
 
-      <Charges ro={ro} st={st} data={data} onCharges={cs => setData(x => ({ ...x, charges: cs }))} onOpen={onOpenCharge} />
+      <Charges ro={ro} st={st} data={data} onCharges={cs => setData(x => ({ ...x, charges: cs }))} onOpen={onOpenCharge} onAdd={onAddCharge} />
     </article>
   )
 }
 
-export function Frame({ go, title, right, children }) {
+export function Frame({ go, onBack, title, right, children }) {
   return (
     <div className="shell fsx">
       <header className="shellbar">
         <ExitApp />
-        <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
+        <button className="hbtn" onClick={onBack || (() => go('/function-sheets'))}>‹ Function Sheets</button>
         <span className="barttl ellip">{title}</span>
         <span className="grow" />
         {right}
@@ -304,7 +511,7 @@ function MenuTable({ head, blocks, onBlocks, timeCol, ro, st }) {
 }
 
 // Clean charges table. Double-click a row for its options; rows drag into any order.
-function Charges({ data, st, ro, onCharges, onOpen }) {
+function Charges({ data, st, ro, onCharges, onOpen, onAdd }) {
   const c = useMemo(() => charges(data, st), [data, st])
   const [drag, setDrag] = useState(null)
   const m = st.estimate
@@ -338,7 +545,7 @@ function Charges({ data, st, ro, onCharges, onOpen }) {
         </tbody>
       </table>
       {c.ranged && <p className="estimate">Estimate</p>}
-      {!ro && <button className="addln addcharge" onClick={() => onOpen({ id: uid(), label: '', src: 'fixed', amount: '', house: false, tax: 0, isNew: true })}>+ Charge</button>}
+      {!ro && <button className="addln addcharge" onClick={onAdd || (() => onOpen({ id: uid(), label: '', src: 'fixed', amount: '', house: false, tax: 0, isNew: true }))}>+ Additional charges</button>}
     </>
   )
 }
@@ -353,17 +560,17 @@ export function ChargeSheet({ row, calc, st, onClose, onSave, onRemove }) {
     onSave({ ...r, label: r.label.trim() || 'Charge', tax: (num(taxPct) || 0) / 100 })
   }
   return (
-    <Sheet title={row.isNew ? 'New charge' : row.label} onClose={onClose}
+    <Sheet title={row.isNew ? row.label || 'New charge' : row.label} onClose={onClose}
       footer={<>
         {!row.isNew && fixed && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={onRemove}>Remove</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={fixed && num(f.amount) == null} onClick={save}>{row.isNew ? 'Add' : 'Save'}</button>
       </>}>
       <div className="stack">
-        {row.isNew && presets.length > 0 && (
-          <select className="in" value="" aria-label="Saved charges" onChange={e => { const p = presets[Number(e.target.value)]; if (p) setF(x => ({ ...x, label: p.label, amount: String(p.amount), house: !!p.house, taxPct: String((p.tax || 0) * 100) })) }}>
+        {row.isNew && !row.label && presets.length > 0 && (
+          <select className="in" value="" aria-label="Saved charges" onChange={e => { const p = presets[Number(e.target.value)]; if (p) setF(x => ({ ...x, label: p.label, amount: p.amount == null ? '' : String(p.amount), house: !!p.house, taxPct: String((p.tax || 0) * 100) })) }}>
             <option value="">Saved charges</option>
-            {presets.map((p, i) => <option key={i} value={i}>{p.label} ({money(p.amount)})</option>)}
+            {presets.map((p, i) => <option key={i} value={i}>{p.label}{p.amount != null ? ` (${money(p.amount)})` : ''}</option>)}
           </select>
         )}
         <label><span className="lbl">Label</span><input className="in" value={f.label} onChange={e => set('label', e.target.value)} autoFocus={row.isNew} /></label>

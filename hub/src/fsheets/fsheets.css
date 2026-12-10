@@ -188,3 +188,66 @@ input.cell:focus, textarea.cell:focus { background: #FFF6E3; box-shadow: inset 0
   .pubinv .fcharges th { font-size: 10px; word-break: break-word; }
 }
 .pubinv .shellbar .brand { display: inline !important; }
+
+/* Hurricane Sheet (week at a glance, T's front page) */
+.hwk { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 16px 0; max-width: 8.5in; margin: 0 auto; box-sizing: border-box; }
+.hwkmid { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; text-align: center; }
+.hwkmid b { font: 600 19px/1.2 var(--serif); color: var(--ink); }
+.hwkarrow { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--parch); color: var(--ink); font-size: 22px; line-height: 1; box-shadow: var(--sh-1); }
+.hwkarrow:hover { border-color: var(--rust); }
+.paper.hur { min-height: 0; font: 700 16px/1.25 'Times New Roman', Times, serif; padding: 0.55in 0.75in 0.6in; }
+.hurtitle { font: 700 13.5px/1.3 'Times New Roman', Times, serif; margin: 0 0 14px; color: #000; }
+.paper .hurtab { margin: 0; }
+.paper .hurtab td { padding: 2px 6px; vertical-align: top; }
+.hurtab .hday td { color: #1F3864; }
+.hurtab .hline td { color: #4F6228; }
+.hurtab .hline.empty td { height: 1.25em; }
+.hurtab td.htext { position: relative; }
+.hurtab .hl, .hurtab textarea.hl { background: #FFFF00; }
+.hurtab tbody.past td, .hurtab .hline.past td { color: #9a9a9a; }
+.hurtab .hline.link { cursor: pointer; }
+.hurtab .hline.link:hover td { background: #FBF4E6; }
+.hurtab .hline.hid td { opacity: .4; text-decoration: line-through; }
+.hurtab textarea.cell { font: inherit; color: inherit; }
+.hchip { margin-left: 8px; vertical-align: 2px; font-family: var(--sans); }
+.htools { position: absolute; right: -132px; top: 1px; display: flex; align-items: center; gap: 4px; width: 126px; }
+.htools .hchip { margin: 0 2px 0 0; }
+.hlbtn { width: 22px; height: 22px; padding: 0; background: #fff; }
+.hlbtn::before { content: ''; display: block; width: 12px; height: 10px; margin: 0 auto; background: #FFFF00; border: 1px solid #b8b300; }
+.hlbtn.on { box-shadow: inset 0 0 0 2px var(--rust); }
+.hday .hadd { margin-left: 10px; vertical-align: 1px; }
+.hurdist { margin: 18px 0 0; font: italic 700 16px/1.3 'Times New Roman', Times, serif; }
+.paperwrap:has(.hur) { padding-right: 150px; }
+@media (max-width: 1100px) {
+  .paperwrap:has(.hur) { padding-right: 12px; }
+  .htools { position: static; width: auto; margin-top: 2px; }
+}
+@media print {
+  .hwk, .htools, .hchip { display: none !important; }
+  .paperwrap:has(.hur) { padding: 0; }
+  .hurtab tbody.past td, .hurtab .hline.past td { color: inherit; }
+  .hurtab .hline.hid { display: none; }
+}
+
+/* New sheet, sponsor search, date on the sheet */
+.sheetbody .seg { border-color: var(--line); background: var(--parch); }
+.sheetbody .seg button { color: var(--muted); }
+.sheetbody .seg button.on { background: var(--rust); color: #F8EEDD; }
+.spons { position: relative; display: inline-block; width: 64%; vertical-align: top; }
+.spons.wide { display: block; width: 100%; }
+.spons .cell { width: 100%; display: block; }
+.spolist { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 2px); min-width: 220px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--sh-2); display: flex; flex-direction: column; padding: 4px; font-family: var(--sans); }
+.spolist button { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: transparent; border: 0; border-radius: 4px; padding: 7px 8px; font: 500 14px var(--sans); color: var(--ink); }
+.spolist button:hover { background: #FBF0E8; }
+.spolist small { color: var(--muted); }
+.cell.datecell { display: inline-block; width: auto; font: inherit; }
+.hbtn.icon:disabled { opacity: .35; }
+@media print { .spolist { display: none !important; } }
+@media (max-width: 760px) {
+  .paperwrap:has(.hur) { padding: 12px 8px 60px; overflow-x: visible; }
+  .paper.hur { width: 100%; min-width: 0; padding: 16px 12px 20px; font-size: 13px; }
+  .hurtitle { font-size: 11px; }
+  .paper .hurtab td { padding: 2px 4px; }
+  .hurdist { font-size: 13px; }
+  .hwkmid b { font-size: 16px; }
+}

@@ -1,6 +1,6 @@
 // v10 directory: search members and guests by name, member number or type; open a profile.
 import { useEffect, useState } from 'react'
-import { res, must } from './lib/supabase.js'
+import { must, members } from './lib/supabase.js'
 import { ProfileSheet } from './Profile.jsx'
 import { DietChips } from './Diet.jsx'
 import { firstName } from './lib/rules.js'
@@ -20,7 +20,7 @@ export function DirectoryPage({ ctx, onClose }) {
     let live = true
     const t = setTimeout(async () => {
       const s = q.trim().replace(/[%_,()]/g, '')
-      let query = res.from('people').select('*').order('last_name').order('first_name').limit(200)
+      let query = members().select('*').order('last_name').order('first_name').limit(200)
       if (!showFormer) query = query.neq('status', 'former')
       if (s) {
         const w = s.split(/\s+/)

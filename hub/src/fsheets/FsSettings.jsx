@@ -23,6 +23,7 @@ export function FsSettings({ go }) {
   const [places, setPlaces] = useState([])
   const [newPlace, setNewPlace] = useState('')
   const [preset, setPreset] = useState({ label: '', amount: '' })
+  const [person, setPerson] = useState('')
   const [state, setState] = useState('')
   const timer = useRef(null)
   useEffect(() => { if (st.loaded) setF(x => x || { ...st, house: pct(st.house), foodTax: pct(st.foodTax), bevTax: pct(st.bevTax), presets: st.presets || [] }) }, [st])
@@ -59,7 +60,7 @@ export function FsSettings({ go }) {
     try { await addPlace(newPlace.trim()); setNewPlace(''); loadPlaces() } catch (e) { setState(e.message) }
   }
   const addPreset = () => {
-    if (!preset.label.trim() || num(preset.amount) == null) return
+    if (!preset.label.trim()) return
     set('presets', [...f.presets, { label: preset.label.trim(), amount: num(preset.amount), house: false, tax: 0 }])
     setPreset({ label: '', amount: '' })
   }
@@ -86,16 +87,29 @@ export function FsSettings({ go }) {
           </div>
         </section>
         <section className="setsec">
-          <h2>Saved charges</h2>
+          <h2>Additional charges</h2>
           <ul className="plainlist">
             {f.presets.map((p, i) => (
-              <li key={i}><span>{p.label}</span><span>{money(p.amount)}</span><button className="mini del" aria-label={`Remove ${p.label}`} onClick={() => set('presets', f.presets.filter((_, j) => j !== i))}>×</button></li>
+              <li key={i}><span>{p.label}</span><span>{p.amount == null ? 'Per event' : money(p.amount)}</span><button className="mini del" aria-label={`Remove ${p.label}`} onClick={() => set('presets', f.presets.filter((_, j) => j !== i))}>×</button></li>
             ))}
           </ul>
           <div className="addrow">
             <input className="in" value={preset.label} aria-label="Charge" placeholder="Charge" onChange={e => setPreset(x => ({ ...x, label: e.target.value }))} />
             <input className="in amt" inputMode="decimal" value={preset.amount} aria-label="Amount" placeholder="Amount" onChange={e => setPreset(x => ({ ...x, amount: e.target.value }))} />
             <button className="btn" onClick={addPreset}>Add</button>
+          </div>
+        </section>
+        <section className="setsec">
+          <h2>Distribution</h2>
+          <ul className="plainlist">
+            {(f.distribution || []).map((d, i) => (
+              <li key={i}><span>{d.name}</span><button className="mini del" aria-label={`Remove ${d.name}`} onClick={() => set('distribution', f.distribution.filter((_, j) => j !== i))}>×</button></li>
+            ))}
+          </ul>
+          <div className="addrow">
+            <input className="in" value={person} aria-label="Name" placeholder="Name" onChange={e => setPerson(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && person.trim()) { set('distribution', [...(f.distribution || []), { name: person.trim(), email: '' }]); setPerson('') } }} />
+            <button className="btn" onClick={() => { if (person.trim()) { set('distribution', [...(f.distribution || []), { name: person.trim(), email: '' }]); setPerson('') } }}>Add</button>
           </div>
         </section>
         <section className="setsec">

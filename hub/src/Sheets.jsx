@@ -8,7 +8,7 @@ import { partyPeople } from './Host.jsx'
 import { DinerList } from './Booking.jsx'
 import { ProfileSheet, loadFamily } from './Profile.jsx'
 import { lastFirst } from './lib/names.js'
-import { res, must } from './lib/supabase.js'
+import { must, members } from './lib/supabase.js'
 
 const seen = new Set()
 
@@ -299,7 +299,7 @@ export function PersonSheet({ person, ctx, onClose, onSaved }) {
     }
     const row = imported ? own : { ...own, first_name: (p.first_name || '').trim(), last_name: (p.last_name || '').trim(), phone: p.phone || null, email: p.email || null, birthday: p.birthday || null }
     try {
-      const saved = person.id ? await must(res.from('people').update(row).eq('id', person.id).select()) : await must(res.from('people').insert({ ...row, status: p.status }).select())
+      const saved = person.id ? await must(members().update(row).eq('id', person.id).select()) : await must(members().insert({ ...row, status: p.status }).select())
       onSaved?.(saved[0]); onClose()
     } catch (e) { setErr(e.message) }
   }

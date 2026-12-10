@@ -1,82 +1,82 @@
 import { useEffect, useMemo, useState } from 'react'
 import { res, must } from '../lib/supabase.js'
-import { listEvents, sheetsFor, diningRooms, daysOf } from '../lib/club.js'
+import { sheetsInRange, diningRooms, getWeek, daysOf } from '../lib/club.js'
 import { canUse } from '../lib/access.js'
-import { today, addDays, parseYmd, fmtDate, fmtTime } from '../lib/time.js'
+import { today, addDays } from '../lib/time.js'
 import { Switch, Stepper, ExitApp } from '../ui.jsx'
 import { Paper } from './SheetEditor.jsx'
-import { normalize, FONTS } from './model.js'
+import { normalize } from './model.js'
 import { useFsSettings } from './settings.js'
 import { buildDocx, download, fileName } from './docx.js'
+import { HurricanePage } from './Hurricane.jsx'
+import { mondayOf, weekRange, buildWeek, clock, minutesIn } from './hurricane.js'
 
-const monday = d => addDays(d, -((parseYmd(d).getDay() + 6) % 7))
-const long = d => fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })
+const weekParam = () => { const w = new URLSearchParams(window.location.search).get('week'); return w && /^\d{4}-\d{2}-\d{2}$/.test(w) ? mondayOf(w) : mondayOf(today()) }
 
-// Weekly packet: a front page for the date range, then every function sheet in it.
-// Rows can be hidden from the front page for this export only; nothing is deleted.
+// Weekly packet: the Hurricane Sheet as the front page, then every function sheet in the week.
+// Reservations over a chosen party size can join the front page for this export.
 export function Packet({ acc, go }) {
   const st = useFsSettings()
   const canRes = canUse(acc.me, acc.tools, 'reservations')
-  const [from, setFrom] = useState(() => monday(today()))
-  const [to, setTo] = useState(() => addDays(monday(today()), 6))
+  const [mon] = useState(weekParam)
   const [withRes, setWithRes] = useState(false)
   const [cut, setCut] = useState(10)
-  const [events, setEvents] = useState([])
-  const [sheets, setSheets] = useState({}) // event id -> { day: data }
+  const [loaded, setLoaded] = useState(null)
+  const [week, setWeek] = useState(null)
   const [resv, setResv] = useState([])
   const [rooms, setRooms] = useState([])
-  const [hidden, setHidden] = useState(() => new Set())
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const sun = addDays(mon, 6)
 
   useEffect(() => { diningRooms().then(setRooms).catch(() => {}) }, [])
   useEffect(() => {
-    let live = true
-    listEvents(from, to).then(async ev => {
-      const all = await Promise.all(ev.map(e => sheetsFor(e.id).catch(() => [])))
-      if (!live) return
-      setEvents(ev)
-      setSheets(Object.fromEntries(ev.map((e, i) => [e.id, Object.fromEntries(all[i].map(s => [s.day, normalize(s.data, st)]))])))
-      setErr('')
-    }).catch(e => live && setErr(e.message))
-    return () => { live = false }
-  }, [from, to]) // eslint-disable-line react-hooks/exhaustive-deps
+    Promise.all([sheetsInRange(mon, sun), getWeek(mon)])
+      .then(([s, w]) => { setLoaded(s); setWeek(w || {}) }).catch(e => setErr(e.message))
+  }, [mon, sun])
   useEffect(() => {
     if (!withRes || !canRes) { setResv([]); return }
-    must(res.from('reservations').select('id,service_date,time,party_size,name,room,status,kind').gte('service_date', from).lte('service_date', to).gte('party_size', cut).eq('kind', 'reservation').not('status', 'in', '(cancelled,no_show)').order('service_date').order('time'))
+    must(res.from('reservations').select('id,service_date,time,party_size,name,room,status,kind').gte('service_date', mon).lte('service_date', sun).gte('party_size', cut).eq('kind', 'reservation').not('status', 'in', '(cancelled,no_show)').order('service_date').order('time'))
       .then(setResv).catch(() => setResv([]))
-  }, [withRes, canRes, from, to, cut])
+  }, [withRes, canRes, mon, sun, cut])
 
   const roomName = k => rooms.find(r => r.key === k)?.name || k
-  const rows = useMemo(() => {
+  const roomsOf = ev => (ev.rooms || []).map(roomName).join(', ')
+  // Front page lines as published, hidden ones left out, plus reservations for this export only.
+  const days = useMemo(() => {
+    if (!loaded) return []
+    const ds = buildWeek(mon, loaded.events, loaded.sheets, roomsOf, week?.data || {})
+    return ds.map(d => {
+      const lines = d.lines.filter(l => !l.hidden).map(l => ({ ...l, past: false }))
+      for (const r of resv.filter(x => x.service_date === d.day)) {
+        lines.push({ key: 'r:' + r.id, day: d.day, time: clock(r.time), text: [r.name || 'Reservation', r.room ? roomName(r.room) : '', `${r.party_size} ppl`, 'ala carte'].filter(Boolean).join(', '), sort: minutesIn(clock(r.time)) ?? 0 })
+      }
+      lines.sort((a, b) => a.sort - b.sort)
+      return { ...d, past: false, lines }
+    })
+  }, [loaded, week, resv, rooms]) // eslint-disable-line react-hooks/exhaustive-deps
+  const papers = useMemo(() => {
+    if (!loaded) return []
     const out = []
-    for (let d = from; d <= to; d = addDays(d, 1)) {
-      for (const e of events) {
-        if (!daysOf(e).includes(d)) continue
-        const s = sheets[e.id]?.[d]
-        out.push({ key: `e:${e.id}:${d}`, day: d, dateLabel: long(d), name: e.title, time: s?.timing || '', place: s?.location || e.rooms.map(roomName).join(', '), guests: s?.guests || e.guest_count || '', ev: e, sheet: s })
-      }
-      for (const r of resv.filter(x => x.service_date === d)) {
-        out.push({ key: `r:${r.id}`, day: d, dateLabel: long(d), name: `${r.name || 'Reservation'} (reservation)`, time: fmtTime(r.time), place: r.room ? roomName(r.room) : '', guests: String(r.party_size), res: true })
-      }
+    for (const d of days) for (const l of d.lines) if (l.linked) out.push({ key: l.key, day: d.day, ev: l.ev, data: normalize(loaded.sheets[l.ev.id][d.day], st) })
+    // Sheets hidden from the front page still print.
+    for (const ev of loaded.events) for (const day of daysOf(ev)) {
+      if (day < mon || day > sun || !loaded.sheets[ev.id]?.[day] || out.some(p => p.key === `${ev.id}:${day}`)) continue
+      out.push({ key: `${ev.id}:${day}`, day, ev, data: normalize(loaded.sheets[ev.id][day], st) })
     }
-    return out
-  }, [events, sheets, resv, from, to, rooms]) // eslint-disable-line react-hooks/exhaustive-deps
+    return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+  }, [days, loaded, st]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const shown = rows.filter(r => !hidden.has(r.key))
-  const papers = shown.filter(r => r.sheet)
-  const toggle = k => setHidden(h => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n })
-  const range = `${fmtDate(from, { month: 'long', day: 'numeric' })} to ${fmtDate(to, { month: 'long', day: 'numeric', year: 'numeric' })}`
-  const roomsFor = e => e.rooms.map(roomName).join(', ')
+  const dist = (st.distribution || []).map(d => d.name).filter(Boolean)
   const word = async () => {
     setBusy('word')
     try {
       const blob = await buildDocx({
-        st, title: `Function Sheets ${range}`,
-        front: { title: 'Function Sheets', range, rows: shown },
-        sheets: papers.map(r => ({ head: r.ev, day: r.day, data: r.sheet, roomNames: roomsFor(r.ev) })),
+        st, title: `Function Sheets ${weekRange(mon)}`,
+        hurricane: { mon, days, dist },
+        sheets: papers.map(p => ({ head: p.ev, day: p.day, data: p.data, roomNames: roomsOf(p.ev) })),
       })
-      download(blob, fileName(`Function Sheets ${from} to ${to}`) + '.docx')
+      download(blob, fileName(`Function Sheets ${mon} to ${sun}`) + '.docx')
     } catch (e) { setErr(e.message) }
     setBusy('')
   }
@@ -85,37 +85,21 @@ export function Packet({ acc, go }) {
     <div className="shell fsx">
       <header className="shellbar">
         <ExitApp />
-        <button className="hbtn" onClick={() => go('/function-sheets')}>‹ Function Sheets</button>
+        <button className="hbtn" onClick={() => go(`/function-sheets?week=${mon}`)}>‹ Function Sheets</button>
         <span className="barttl hide-sm">Packet</span>
         <span className="grow" />
-        <button className="hbtn" disabled={busy === 'word'} onClick={word}>Word</button>
+        <button className="hbtn" disabled={busy === 'word' || !loaded} onClick={word}>Word</button>
         <button className="hbtn" onClick={() => window.print()}>Print or PDF</button>
       </header>
       <div className="pkbar">
-        <label><span className="lbl">From</span><input className="in" type="date" value={from} onChange={e => { const v = e.target.value; if (v) { setFrom(v); if (to < v) setTo(addDays(v, 6)) } }} /></label>
-        <label><span className="lbl">To</span><input className="in" type="date" value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+        <b>{weekRange(mon)}</b>
         {canRes && <div className="swrow"><span>Reservations</span><Switch on={withRes} onChange={setWithRes} label="Include reservations" /></div>}
         {canRes && withRes && <div className="swrow"><span>Parties of</span><Stepper value={cut} min={2} max={60} onChange={setCut} /><span>and up</span></div>}
       </div>
       {err && <div className="formerr" style={{ margin: '0 16px' }}>{err}</div>}
       <div className="paperwrap packet">
-        <article className="paper front" style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
-          <h1 className="fronttitle">Function Sheets</h1>
-          <p className="frontrange">{range}</p>
-          <table className="ffront">
-            <thead><tr><th>DATE</th><th>EVENT</th><th>TIME</th><th>LOCATION</th><th>GUESTS</th><th className="noprint" /></tr></thead>
-            <tbody>
-              {!rows.length && <tr><td colSpan={6} className="c">No events</td></tr>}
-              {rows.map(r => (
-                <tr key={r.key} className={(hidden.has(r.key) ? 'hid' : '') + (r.res ? ' res' : '')}>
-                  <td>{r.dateLabel}</td><td className={r.res ? '' : 'b'}>{r.name}</td><td>{r.time}</td><td>{r.place}</td><td className="c">{r.guests}</td>
-                  <td className="noprint c"><button className="mini" aria-label={hidden.has(r.key) ? `Show ${r.name}` : `Hide ${r.name}`} onClick={() => toggle(r.key)}>{hidden.has(r.key) ? '+' : '×'}</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </article>
-        {papers.map(r => <Paper key={r.key} ro st={st} day={r.day} data={r.sheet} head={r.ev} roomNames={roomsFor(r.ev)} />)}
+        {loaded && <HurricanePage mon={mon} days={days} dist={dist} print />}
+        {papers.map(p => <Paper key={p.key} ro st={st} day={p.day} data={p.data} head={p.ev} roomNames={roomsOf(p.ev)} />)}
       </div>
     </div>
   )

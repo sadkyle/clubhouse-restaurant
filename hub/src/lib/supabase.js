@@ -14,3 +14,6 @@ export async function must(q) {
   if (error) throw new Error(error.message)
   return data
 }
+
+// Members live in the shared club schema (every tool reads the same list).
+export const members = () => sb.schema('club').from('members')

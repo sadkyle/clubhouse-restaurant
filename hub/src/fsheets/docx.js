@@ -1,6 +1,7 @@
 // Word export in T's layout: Garamond 14pt, gray headers (B3B3B3), Letter with 1 inch margins.
 // Loaded on demand so the docx library only downloads when someone exports.
 import { lineRange, charges, showRange } from './model.js'
+import { weekTitle, dayName, monthDay } from './hurricane.js'
 
 const GRAY = 'B3B3B3'
 const ordinal = d => {
@@ -10,9 +11,9 @@ const ordinal = d => {
 }
 const FONT_NAME = { Garamond: 'Garamond', 'Times New Roman': 'Times New Roman', Georgia: 'Georgia', Calibri: 'Calibri' }
 
-export async function buildDocx({ front, sheets, st, title = 'Function Sheets' }) {
+export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheets' }) {
   const D = await import('docx')
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, VerticalMergeType, PageBreak, TableLayoutType } = D
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, VerticalMergeType, PageBreak, TableLayoutType, HighlightColor } = D
   const font = FONT_NAME[st.font] || 'Garamond'
   const size = 28
   const run = (text, o = {}) => new TextRun({ text: String(text ?? ''), font, size: o.size || size, bold: o.bold, italics: o.italic, underline: o.underline ? {} : undefined, color: o.color, allCaps: o.caps })
@@ -25,7 +26,7 @@ export async function buildDocx({ front, sheets, st, title = 'Function Sheets' }
     shading: o.head ? { type: ShadingType.CLEAR, color: 'auto', fill: GRAY } : undefined,
       })
   // Letter with 1 inch margins leaves 9360 twips of width.
-  const W = { head: [3120, 3120, 3120], food: [1170, 4590, 1260, 900, 1440], bev: [5760, 1260, 900, 1440], box: [9360], charges: [1560, 1300, 1300, 1300, 1300, 1300, 1300], front: [1600, 3280, 1300, 2080, 1100] }
+  const W = { head: [3120, 3120, 3120], food: [1170, 4590, 1260, 900, 1440], bev: [5760, 1260, 900, 1440], box: [9360], charges: [1560, 1300, 1300, 1300, 1300, 1300, 1300] }
   const table = (rows, widths) => new Table({ rows, columnWidths: widths, layout: TableLayoutType.FIXED, width: { size: 9360, type: WidthType.DXA } })
   const gap = () => new Paragraph({ children: [run('', { size: 12 })] })
   const headRow = labels => new TableRow({ tableHeader: true, children: labels.map(([l, w, span]) => cell(para(l, { bold: true, center: true, size: w && w <= 18 ? 24 : size }), { head: true, span })) })
@@ -90,18 +91,29 @@ export async function buildDocx({ front, sheets, st, title = 'Function Sheets' }
     return out
   }
 
+  // Hurricane Sheet front page in T's format: Times New Roman, navy day rows, green bold event lines, yellow callouts.
+  const NAVY = '1F3864', GREEN = '4F6228'
   const frontChildren = () => {
-    const rows = [headRow([['DATE', 18], ['EVENT'], ['TIME', 14], ['LOCATION', 22], ['GUESTS', 10]])]
-    for (const r of front.rows) rows.push(new TableRow({ children: [
-      cell(para(r.dateLabel, { size: 24 })), cell(para(r.name, { bold: !r.res, size: 24 })), cell(para(r.time, { size: 24 })), cell(para(r.place, { size: 24 })), cell(para(r.guests, { size: 24, center: true })),
-    ] }))
-    return [...para(front.title, { bold: true, center: true, size: 32 }), ...para(front.range, { center: true, size: 24 }), gap(), table(rows, W.front)]
+    const { mon, days, dist } = hurricane
+    const tnr = (text, o = {}) => new TextRun({ text: String(text ?? ''), font: 'Times New Roman', size: o.size || 24, bold: o.bold !== false, italics: o.italic, color: o.color, highlight: o.hl ? (HighlightColor?.YELLOW || 'yellow') : undefined })
+    const lines = (text, o) => String(text ?? '').split('\n').map(t => new Paragraph({ children: [tnr(t, o)] }))
+    const c = (children, w) => new TableCell({ children: children.length ? children : [new Paragraph('')], width: { size: w, type: WidthType.DXA } })
+    const rows = []
+    for (const d of days) {
+      rows.push(new TableRow({ children: [c(lines(dayName(d.day), { color: NAVY }), 2060), c(lines(monthDay(d.day), { color: NAVY }), 7300)] }))
+      const ls = d.lines.filter(l => !l.hidden)
+      for (const l of ls) rows.push(new TableRow({ children: [c(lines(l.time, { color: GREEN }), 2060), c(lines(l.text, { color: GREEN, hl: l.hl }), 7300)] }))
+      if (!ls.length) rows.push(new TableRow({ children: [c([], 2060), c([], 7300)] }))
+    }
+    const out = [new Paragraph({ children: [tnr(weekTitle(mon), { size: 22 })] }), gap(), table(rows, [2060, 7300])]
+    if (dist?.length) out.push(gap(), new Paragraph({ children: [tnr(`Distribution: ${dist.join(', ')}`, { italic: true })] }))
+    return out
   }
 
   const children = []
-  if (front) children.push(...frontChildren())
+  if (hurricane) children.push(...frontChildren())
   sheets.forEach((s, i) => {
-    if (i || front) children.push(new Paragraph({ children: [new PageBreak()] }))
+    if (i || hurricane) children.push(new Paragraph({ children: [new PageBreak()] }))
     children.push(...sheetChildren(s))
   })
   const doc = new Document({

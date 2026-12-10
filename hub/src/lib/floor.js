@@ -50,7 +50,7 @@ export async function loadEvents(date) {
   const [rows, hub, times] = await Promise.all([
     must(fp.from('layouts').select('id,name,data').eq('kind', 'layout')),
     // Club Calendar events with rooms close those rooms too.
-    must(club.from('events').select('id,title,rooms,start_time,end_time,floor_id').lte('start_date', date).gte('end_date', date)).catch(() => []),
+    must(club.from('events').select('id,title,rooms,start_time,end_time,floor_id').eq('draft', false).lte('start_date', date).gte('end_date', date)).catch(() => []),
     must(club.from('floor_times').select('layout_id,start_time,end_time')).catch(() => []),
   ])
   const onDay = r => {

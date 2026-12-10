@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { sb, res, must } from './supabase.js'
+import { sb, res, must, members } from './supabase.js'
 import { loadFloor, loadEvents } from './floor.js'
 
 // Everything one service day needs, kept live across every device.
@@ -32,7 +32,7 @@ export function useDay(date) {
       const ids = reservations.map(r => r.id)
       const diners = ids.length ? await must(res.from('diners').select('*').in('reservation_id', ids).order('position')) : []
       const pids = [...new Set([...diners.map(x => x.person_id), ...reservations.map(r => r.account_id)].filter(Boolean))]
-      const plist = pids.length ? await must(res.from('people').select('*').in('id', pids)) : []
+      const plist = pids.length ? await must(members().select('*').in('id', pids)) : []
       const people = Object.fromEntries(plist.map(p => [p.id, p]))
       if (d !== dateRef.current) return
       setDay({ d, reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.filter(x => !x.off).map(x => x.server_id), dayServers: shifts.map(x => x.server_id) })
@@ -130,7 +130,7 @@ export async function searchPeople(q, opts = {}) {
   if (s.length < 2) return []
   const clean = s.replace(/[%_,()]/g, '')
   const words = clean.split(/\s+/)
-  let query = res.from('people').select('*')
+  let query = members().select('*')
   if (words.length > 1) query = query.ilike('first_name', `${words[0]}%`).ilike('last_name', `${words.slice(1).join(' ')}%`)
   else query = query.or(`first_name.ilike.%${clean}%,last_name.ilike.%${clean}%,member_number.ilike.${clean}%`)
   query = query.order('last_name').order('first_name').limit(8)

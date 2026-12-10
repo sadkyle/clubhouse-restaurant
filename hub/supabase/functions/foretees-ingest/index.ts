@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
       // Members on these reservations, by member number.
       const nums = [...new Set(list.flatMap(r => (r.details || []).map((d: any) => String(d.member?.memNum || "").trim())).filter(Boolean))];
       const people: any[] = [];
-      for (const c of chunks(nums)) people.push(...await must(res.from("people").select("id, member_number, dietary, allergens, ft_notes").in("member_number", c)) as any[]);
+      for (const c of chunks(nums)) people.push(...await must(club.from("members").select("id, member_number, dietary, allergens, ft_notes").in("member_number", c)) as any[]);
       const byNum: Record<string, string> = Object.fromEntries(people.map(p => [p.member_number, p.id]));
 
       const places = await must(club.from("places").select("name, aliases").eq("kind", "private")) as any[];
@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
         seenNum.add(n);
         const p = pById.get(n);
         const patch = personPatch(p, d.member, dietList);
-        if (Object.keys(patch).length) { await must(res.from("people").update(patch).eq("id", p.id)); touched++; }
+        if (Object.keys(patch).length) { await must(club.from("members").update(patch).eq("id", p.id)); touched++; }
       }
       stats.members = touched;
 

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet, Field, Stepper, Opts, PinSheet } from './ui.jsx'
 import { PersonPicker, STATUS_NOTE } from './People.jsx'
 import { FloorMap } from './Floor.jsx'
-import { sb, res, must } from './lib/supabase.js'
+import { sb, res, must, members } from './lib/supabase.js'
 import { loadSnapshot } from './lib/store.js'
 import { statesFor, bookingWin } from './lib/floor.js'
 import { slots, fmtTime, fmtShort, fmtDate, mealFor, closedReason, nowMin, fromMin, toMin, today, addDays } from './lib/time.js'
@@ -278,7 +278,7 @@ function NewGuest({ initialName, status, sponsor, onCancel, onDone }) {
     if (!ok) return
     try {
       const row = { first_name: g.first_name.trim(), last_name: g.last_name.trim(), phone: g.phone || null, status, ...dietRow(diet), home_club: g.home_club || null, sponsor_id: sponsor?.id || null }
-      const saved = await must(res.from('people').insert(row).select())
+      const saved = await must(members().insert(row).select())
       onDone(saved[0])
     } catch (e) { setErr(e.message) }
   }
