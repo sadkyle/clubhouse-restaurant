@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { canEdit } from '../lib/access.js'
-import { today, addDays, parseYmd, fmtDate } from '../lib/time.js'
+import { today, addDays, parseYmd, ymd, fmtDate } from '../lib/time.js'
 import { searchMembers, memberName } from '../lib/club.js'
 import { Sheet, ExitApp, Field, Switch } from '../ui.jsx'
 import { InvoiceEditor } from '../fsheets/Invoices.jsx'
 import {
   ROOM_STATUS, STAY_STATUS, FLAGS, loadRooms, loadSettings, saveSettings, saveRoom, setRoomStatus, loadStays, getStay, freeRooms,
-  searchGuests, createStay, updateStay, setStayRooms, moveStay, billLines, invoiceFor, nightsOf, nightList, stayDates, money,
+  searchGuests, createStay, updateStay, setStayRooms, moveStay, billLines, invoiceFor, nightsOf, stayDates, money,
 } from './data.js'
 import './rooms.css'
 
-const DAYS = 7
-const dayHead = d => { const x = parseYmd(d); return { wd: x.toLocaleDateString('en-US', { weekday: 'short' }), n: x.getDate() } }
-const lastName = s => String(s || '').trim().split(/\s+/).pop()
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const HELD = ['Storage', 'Out of Order', 'Attention Required']
 const statusKey = s => String(s).toLowerCase().replace(/\s+/g, '-')
 
-// Guest Rooms: room status on the left third, the week calendar on the rest.
+// Guest Rooms: room status for the chosen night on the left third, the month calendar on the rest.
 // Reception and managers book and run stays; everyone else with the tool sees it and changes room status.
 export function GuestRooms({ acc, go, sub }) {
   const editor = canEdit(acc.me, acc.tools, 'guest-rooms')
@@ -25,83 +25,103 @@ export function GuestRooms({ acc, go, sub }) {
 }
 
 function Board({ go, editor }) {
-  const [start, setStart] = useState(today)
+  const t = today()
+  const [month, setMonth] = useState(() => t.slice(0, 7))
+  const [day, setDay] = useState(t)
   const [rooms, setRooms] = useState(null)
   const [stays, setStays] = useState([])
   const [set, setSet] = useState(null)
-  const [modal, setModal] = useState(null) // 'book' | 'settings' | { room } | { stay } | { book: { room, day } }
+  const [modal, setModal] = useState(null) // 'settings' | { room } | { stay } | { book: { room, day } }
   const [err, setErr] = useState('')
-  const t = today()
-  const end = addDays(start, DAYS)
-  const days = nightList(start, end)
+  const first = `${month}-01`
+  const gridStart = addDays(first, -parseYmd(first).getDay())
+  const cells = useMemo(() => Array.from({ length: 42 }, (_, i) => addDays(gridStart, i)), [gridStart])
+  const from = day < cells[0] ? day : cells[0]
+  const to = addDays(day > cells[41] ? day : cells[41], 1)
 
   const load = useCallback(async () => {
     try {
-      const [rs, ss, st] = await Promise.all([loadRooms(), loadStays(start < t ? start : t, end > addDays(t, 1) ? end : addDays(t, 1)), loadSettings()])
+      const [rs, ss, st] = await Promise.all([loadRooms(), loadStays(from, to), loadSettings()])
       setRooms(rs); setStays(ss); setSet(st); setErr('')
     } catch (e) { setErr(e.message) }
-  }, [start, end, t])
+  }, [from, to])
   useEffect(() => { load() }, [load])
 
   const live = stays.filter(s => s.status !== 'canceled')
-  const tonight = room => live.find(s => s.check_in <= t && s.check_out > t && s.rooms.some(r => r.room_id === room.id))
-  const openStay = s => setModal({ stay: s.id })
+  const onNight = d => live.filter(s => s.check_in <= d && s.check_out > d)
+  const stayIn = (room, d) => onNight(d).find(s => s.rooms.some(r => r.room_id === room.id))
+  const statusOn = (room, s) => {
+    if (day === t) return room.status
+    if (s) return s.status === 'hold' || s.status === 'confirmed' ? 'Booked' : 'Occupied'
+    return day > t && HELD.includes(room.status) ? room.status : 'Available'
+  }
+  const shift = n => { const d = parseYmd(first); d.setMonth(d.getMonth() + n); setMonth(ymd(d).slice(0, 7)) }
+  const [y, m] = month.split('-').map(Number)
+  const tapRoom = (r, s) => {
+    if (day === t) setModal({ room: r.id })
+    else if (s) setModal({ stay: s.id })
+    else setModal({ book: { room: r.id, day } })
+  }
 
   return (
     <div className="shell grx">
-      <header className="shellbar">
+      <header className="shellbar calbar">
         <ExitApp />
-        <span className="barttl">Guest Rooms</span>
+        <span className="barttl hide-sm">Guest Rooms</span>
         <span className="grow" />
-        {editor && <button className="hbtn" onClick={() => setModal({ book: {} })}>+ Book</button>}
+        <div className="calnav">
+          <button className="hbtn icon" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+          <b>{MONTHS[m - 1]} {y}</b>
+          <button className="hbtn icon" onClick={() => shift(1)} aria-label="Next month">›</button>
+        </div>
+        <button className="hbtn today" onClick={() => { setMonth(t.slice(0, 7)); setDay(t) }}>Today</button>
+        <span className="grow" />
+        {editor && <button className="hbtn" onClick={() => setModal({ book: { day: day >= t ? day : t } })}>+ Book</button>}
         {editor && <button className="hbtn" onClick={() => setModal('settings')}>Settings</button>}
       </header>
       {err && <div className="formerr" style={{ margin: '12px 16px 0' }}>{err}</div>}
-      <nav className="grnav">
-        <button className="hwkarrow" aria-label="Previous week" onClick={() => setStart(addDays(start, -DAYS))}>‹</button>
-        <b>{fmtDate(start, { month: 'short', day: 'numeric' })} to {fmtDate(addDays(end, -1), { month: 'short', day: 'numeric' })}</b>
-        <button className="hwkarrow" aria-label="Next week" onClick={() => setStart(addDays(start, DAYS))}>›</button>
-        {start !== t && <button className="linkbtn" onClick={() => setStart(t)}>Today</button>}
-      </nav>
       {rooms && (
         <div className="grboard">
-          <section className="grstatus" aria-label="Rooms tonight">
-            <div className="grhead"><span>Tonight</span></div>
+          <section className="grstatus" aria-label="Rooms">
+            <div className="grhead"><span>{day === t ? 'Tonight' : fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric' })}</span></div>
             {rooms.map(r => {
-              const s = tonight(r)
+              const s = stayIn(r, day)
+              const st = statusOn(r, s)
               return (
-                <button key={r.id} className="grroom" onClick={() => setModal({ room: r.id })}>
+                <button key={r.id} className="grroom" disabled={day !== t && !s && (!editor || day < t)} onClick={() => tapRoom(r, s)}>
                   <span className="grname"><b>{r.name}</b><small>{r.setup}</small></span>
                   <span className="grwho">{s ? s.guest : ''}</span>
-                  <span className={'grst st-' + statusKey(r.status)}>{r.status}</span>
+                  <span className={'grst st-' + statusKey(st)}>{st}</span>
                 </button>
               )
             })}
           </section>
-          <section className="grcal" aria-label="Room calendar">
-            <div className="grhead grdays">
-              {days.map(d => { const h = dayHead(d); return <span key={d} className={d === t ? 'today' : ''}><small>{h.wd}</small><b>{h.n}</b></span> })}
+          <section className="cmonth grmonth" aria-label="Room calendar">
+            <div className="cmdow">{DOW.map(d => <span key={d}>{d}</span>)}</div>
+            <div className="cmgrid">
+              {cells.map(d => {
+                const night = onNight(d)
+                const taken = rooms.map(r => night.find(s => s.rooms.some(x => x.room_id === r.id)))
+                const n = taken.filter(Boolean).length
+                return (
+                  <button key={d} className={'cmday' + (d.slice(0, 7) !== month ? ' out' : '') + (d === t ? ' today' : '') + (d === day ? ' sel' : '')}
+                    aria-label={`${fmtDate(d)}${n ? `, ${n} booked` : ''}`} onClick={() => setDay(d)}>
+                    <span className="cmn">{Number(d.slice(8))}</span>
+                    {n > 0 && (
+                      <span className="grpips">
+                        {taken.map((s, i) => <i key={i} className={s ? 'sb-' + s.status + (s.no_show ? ' noshow' : '') : ''} />)}
+                      </span>
+                    )}
+                    {n > 0 && <span className="grcount">{n} of {rooms.length}</span>}
+                  </button>
+                )
+              })}
             </div>
-            {rooms.map(r => (
-              <div key={r.id} className="grrow">
-                {days.map(d => <button key={d} className={'grcell' + (d === t ? ' today' : '')} disabled={!editor} aria-label={`Book ${r.name} on ${fmtDate(d)}`} onClick={() => setModal({ book: { room: r.id, day: d } })} />)}
-                {live.filter(s => s.rooms.some(x => x.room_id === r.id) && s.check_out > start && s.check_in < end).map(s => {
-                  const a = Math.max(0, Math.round((parseYmd(s.check_in) - parseYmd(start)) / 864e5))
-                  const b = Math.min(DAYS, Math.round((parseYmd(s.check_out) - parseYmd(start)) / 864e5))
-                  return (
-                    <button key={s.id} className={'grbar sb-' + s.status + (s.no_show ? ' noshow' : '') + (s.check_in < start ? ' cutl' : '') + (s.check_out > end ? ' cutr' : '')}
-                      style={{ left: `calc(${(a / DAYS) * 100}% + 3px)`, width: `calc(${((b - a) / DAYS) * 100}% - 6px)` }} onClick={() => openStay(s)}>
-                      <b>{lastName(s.guest)}</b><small>{s.no_show ? 'No-show' : STAY_STATUS[s.status]}</small>
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
           </section>
         </div>
       )}
 
-      {modal?.room && <RoomSheet room={rooms.find(r => r.id === modal.room)} stay={tonight(rooms.find(r => r.id === modal.room))} onClose={() => setModal(null)}
+      {modal?.room && <RoomSheet room={rooms.find(r => r.id === modal.room)} stay={stayIn(rooms.find(r => r.id === modal.room), t)} onClose={() => setModal(null)}
         onStatus={async st => { await setRoomStatus(modal.room, st).catch(e => setErr(e.message)); setModal(null); load() }}
         onOpen={s => setModal({ stay: s.id })} />}
       {modal?.book && set && <BookSheet rooms={rooms} start={modal.book} onClose={() => setModal(null)} onMade={id => { load(); setModal({ stay: id }) }} />}

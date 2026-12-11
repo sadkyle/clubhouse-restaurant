@@ -43,7 +43,7 @@ Decisions and logged tweaks live in the plan doc. This section is the technical 
 ### Routes (hub)
 - `/` tiles, `/settings` (owner), `/sign-in`, `/set-password`, `/calendar`.
 - `/function-sheets` Hurricane Sheet (`?week=` a Monday); `/function-sheets/<event id>?day=` editor (`&build=1` opens the Event Wizard); `/events`, `/packages`, `/settings`, `/packet?week=`, `/invoices`, `/invoices/<id>`; `/invoice/<token>` public invoice.
-- `/guest-rooms` board (status left third, week calendar); `/guest-rooms/invoices/<id>` invoice (Send greyed while emails are off).
+- `/guest-rooms` board (left third: rooms for the chosen night, live status tonight; right: month calendar with a pip per booked room, navigated like the Club Calendar); `/guest-rooms/invoices/<id>` invoice (Send greyed while emails are off).
 - `/reservations/` (`?date=`), `/floorplans/` (build-time copy of T's Tables with `floorplans-gate.js`).
 
 ### Behavior worth knowing

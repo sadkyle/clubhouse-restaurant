@@ -1,9 +1,7 @@
-/* Guest Rooms: status on the left third, week calendar on the rest. Rows line up across both. */
+/* Guest Rooms: status for the chosen night on the left third, month calendar on the rest. */
 .grx { --grrow: 62px; --grhead: 46px; }
-.grnav { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 16px 10px; }
-.grnav b { font: 600 18px/1.2 var(--serif); color: var(--ink); min-width: 150px; text-align: center; }
-.grboard { display: grid; grid-template-columns: minmax(270px, 1fr) 2fr; gap: 14px; padding: 0 16px 40px; max-width: 1400px; margin: 0 auto; box-sizing: border-box; }
-.grstatus, .grcal { background: var(--parch); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--sh-1); overflow: hidden; }
+.grboard { display: grid; grid-template-columns: minmax(270px, 1fr) 2fr; gap: 14px; padding: 16px 16px 40px; max-width: 1400px; width: 100%; align-items: start; margin: 0 auto; box-sizing: border-box; }
+.grstatus { background: var(--parch); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--sh-1); overflow: hidden; }
 .grhead { height: var(--grhead); display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid var(--line); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); box-sizing: border-box; }
 
 .grroom { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 10px; width: 100%; height: var(--grrow); padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; box-sizing: border-box; color: var(--ink); }
@@ -21,29 +19,18 @@
 .st-storage { background: #EEEBE5; color: #6A635A; border-color: #D3CCC1; }
 .st-out-of-order, .st-attention-required { background: var(--red-bg); color: var(--red); border-color: #E3A89F; }
 
-.grdays { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0; }
-.grdays span { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; border-left: 1px solid var(--line); height: 100%; }
-.grdays span:first-child { border-left: 0; }
-.grdays small { font-size: 11px; }
-.grdays b { font: 600 15px var(--sans); color: var(--ink); text-transform: none; letter-spacing: 0; }
-.grdays .today { background: #FBF0E8; }
-.grdays .today b { color: var(--rust); }
-.grrow { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); height: var(--grrow); border-bottom: 1px solid var(--line); }
-.grrow:last-child { border-bottom: 0; }
-.grcell { border: 0; border-left: 1px solid var(--line); background: transparent; padding: 0; }
-.grcell:first-child { border-left: 0; }
-.grcell.today { background: #FDF7F1; }
-.grcell:not(:disabled):hover { background: #FBF0E8; }
-.grbar { position: absolute; top: 9px; bottom: 9px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 10px; border-radius: 6px; border: 1px solid; text-align: left; overflow: hidden; min-width: 0; box-shadow: var(--sh-1); }
-.grbar b { font: 600 13.5px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.grbar small { font-size: 11px; opacity: .85; white-space: nowrap; }
-.sb-hold { background: #FBF3E1; color: #7A5410; border: 1.5px dashed #C9A35A; }
+.grroom:disabled { cursor: default; }
+.grroom:disabled:hover { background: transparent; }
+.grmonth .cmday { min-height: 88px; gap: 6px; }
+.grpips { display: flex; flex-wrap: wrap; gap: 4px; }
+.grpips i { width: 10px; height: 10px; border-radius: 3px; background: transparent; border: 1px solid #E4D7BC; box-sizing: border-box; }
+.grcount { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: auto; }
+.sb-hold { background: #FBF3E1; color: #7A5410; border: 1.5px dashed #C9A35A !important; }
 .sb-confirmed { background: #8B3A1E; color: #F8EEDD; border-color: #6F2C15; }
 .sb-checked_in { background: #2F5274; color: #F1F5F9; border-color: #24425E; }
 .sb-checked_out { background: #E7E3DC; color: #5F584F; border-color: #CFC8BD; }
-.grbar.noshow { background: var(--red-bg); color: var(--red); border-color: #E3A89F; }
-.grbar.cutl { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.grbar.cutr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.grpips .sb-hold { background: #F2DDA8; border: 1.5px dashed #A8823A !important; }
+.grpips .noshow { background: var(--red-bg); border-color: #E3A89F; }
 
 /* Sheets */
 .grpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -76,7 +63,9 @@
 .grmoney .in { padding-left: 22px; }
 
 @media (max-width: 820px) {
-  .grboard { grid-template-columns: 1fr; padding: 0 10px 40px; }
-  .grcal { overflow-x: auto; }
-  .grcal > * { min-width: 560px; }
+  .grboard { grid-template-columns: 1fr; padding: 10px 10px 40px; }
+  .grmonth { order: -1; }
+  .grmonth .cmday { min-height: 56px; }
+  .grpips i { width: 6px; height: 6px; border-radius: 2px; }
+  .grcount { display: none; }
 }
