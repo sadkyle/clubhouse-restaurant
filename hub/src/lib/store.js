@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sb, res, must, members } from './supabase.js'
 import { loadFloor, loadEvents } from './floor.js'
+import { overnightsOn } from '../rooms/data.js'
 
 // Everything one service day needs, kept live across every device.
 // Days whose 7shifts servers were synced this session.
@@ -20,7 +21,7 @@ export function useDay(date) {
   const loadDay = useCallback(async () => {
     const d = dateRef.current
     try {
-      const [reservations, tableState, sections, roomDays, notes, events, shifts] = await Promise.all([
+      const [reservations, tableState, sections, roomDays, notes, events, shifts, stays] = await Promise.all([
         must(res.from('reservations').select('*').eq('service_date', d).neq('kind', 'overnight').order('time')),
         must(res.from('table_state').select('*').eq('service_date', d)),
         must(res.from('sections').select('*').eq('service_date', d)),
@@ -28,12 +29,19 @@ export function useDay(date) {
         must(res.from('day_notes').select('*').eq('service_date', d).order('created_at')),
         loadEvents(d),
         must(res.from('server_days').select('server_id, off').eq('service_date', d)),
+        overnightsOn(d),
       ])
       const ids = reservations.map(r => r.id)
       const diners = ids.length ? await must(res.from('diners').select('*').in('reservation_id', ids).order('position')) : []
       const pids = [...new Set([...diners.map(x => x.person_id), ...reservations.map(r => r.account_id)].filter(Boolean))]
       const plist = pids.length ? await must(members().select('*').in('id', pids)) : []
       const people = Object.fromEntries(plist.map(p => [p.id, p]))
+      // Overnight guest flag: a guest staying in a guest room tonight, or their sponsoring member, on the reservation.
+      for (const r of reservations) {
+        const ids = new Set([r.account_id, ...diners.filter(x => x.reservation_id === r.id).map(x => x.person_id)].filter(Boolean))
+        const st = stays.find(s => ids.has(s.guest_id) || ids.has(s.member_id))
+        if (st) r._over = `Overnight guest: ${st.guest}, billed to ${st.sponsor}`
+      }
       if (d !== dateRef.current) return
       setDay({ d, reservations, diners, people, tableState, sections, roomDays, notes, events, onShift: shifts.filter(x => !x.off).map(x => x.server_id), dayServers: shifts.map(x => x.server_id) })
       if (!synced.has(d)) { synced.add(d); sb.functions.invoke(`sevenshifts-day?date=${d}&sync=1`, { method: 'GET' }).catch(() => {}) }

@@ -4,6 +4,7 @@ import { club, listEvents, floorEvents, floorTimes, diningRooms } from '../lib/c
 import { fmtTime } from '../lib/time.js'
 import { lastFirst } from '../lib/names.js'
 import { StaffCard } from './Staff.jsx'
+import { overnightsOn } from '../rooms/data.js'
 
 // Club Dashboard: the day at a glance on the hub home.
 // Weather (National Weather Service via weather-sync), events, lunch and dinner, golf traffic.
@@ -103,12 +104,16 @@ export function Dashboard({ acc, can }) {
               </Card>
             )
           })}
-          {can.reservations && data?.overnights?.length > 0 && (
-            <Card title="Overnights" loading={false} count={data.overnights.length}
-              stat={<><b>{data.overnights.length}</b> {data.overnights.length === 1 ? 'stay' : 'stays'} · <b>{data.overnights.reduce((n, o) => n + o.guests, 0)}</b> guests</>}>
-              {data.overnights.map(o => <div key={o.id} className="dline"><span>{o.who}</span><span className="dnum">{o.guests}</span></div>)}
-            </Card>
-          )}
+          {can.overnights && data?.overnights?.length > 0 && (() => {
+            const guests = data.overnights.reduce((n, o) => n + o.guests, 0)
+            return (
+              <Card title="Overnights" loading={false} count={data.overnights.length}
+                stat={<><b>{data.overnights.length}</b> {data.overnights.length === 1 ? 'stay' : 'stays'} · <b>{guests}</b> {guests === 1 ? 'guest' : 'guests'} · Breakfast <b>{guests}</b></>}>
+                {data.overnights.map(o => <div key={o.id} className="dline"><span>{o.who}{o.sponsor ? <small className="dsub"> {o.sponsor}</small> : null}</span><span className="dnum">{o.guests}</span></div>)}
+                {(data.security || []).map(x => <div key={x.id} className="dline"><span>Security: {x.name}</span><span className="dnum">{short(x.start)}</span></div>)}
+              </Card>
+            )
+          })()}
         </div>
       </div>}
     </section>
@@ -241,7 +246,7 @@ function useDay(day, can) {
     let live = true
     setD(null)
     const load = async () => {
-      const [ev, fl, ft, rooms, rs, tee, sync] = await Promise.all([
+      const [ev, fl, ft, rooms, rs, tee, sync, stays, shifts] = await Promise.all([
         can.calendar ? listEvents(day, day, { outlook: 'events' }).catch(() => []) : [],
         can.calendar ? floorEvents() : [],
         can.calendar ? floorTimes().catch(() => []) : [],
@@ -249,6 +254,8 @@ function useDay(day, can) {
         can.reservations ? res.from('reservations').select('id, kind, time, meal, party_size, name, status, occasion, occasion_note, notes').eq('service_date', day).then(r => r.data || []) : [],
         club.from('tee_sheet').select('tee_time, players, source').eq('day', day).order('tee_time').then(r => r.data || []),
         club.from('sync_runs').select('ok, started_at, error').eq('source', 'foretees').order('started_at', { ascending: false }).limit(1).then(r => r.data?.[0] || null, () => null),
+        can.overnights ? overnightsOn(day) : [],
+        can.overnights ? sb.functions.invoke(`sevenshifts-day?date=${day}`, { method: 'GET' }).then(r => r.data?.shifts || [], () => []) : [],
       ])
       if (!live) return
       const roomName = k => rooms.find(r => r.key === k)?.name || k
@@ -291,13 +298,18 @@ function useDay(day, can) {
         // Stale: last ForeTees pull failed, or the Pi missed a run. It pulls hourly from 6 AM to 10 PM.
         stale: !!sync && (!sync.ok || Date.parse(sync.started_at) < lastPull(new Date(Date.now() - 20 * 60000)) - 75 * 60000),
       }
-      // Guest room stays from ForeTees: shown on the dashboard only, never in Reservations.
-      const overnights = rs.filter(r => r.kind === 'overnight' && !['cancelled', 'no_show'].includes(r.status))
-        .map(r => ({ id: r.id, who: lastFirst(r.name || '').split(',')[0] || r.name, guests: r.party_size || 0 }))
-      setD({ events, meals, golf, overnights })
+      // Tonight's guest room stays (Guest Rooms, plus any still booked through ForeTees), the security attendant
+      // on tonight from 7shifts, and tomorrow's breakfast count (everyone staying over).
+      const overnights = [
+        ...stays.map(s => ({ id: s.stay_id, who: s.guest, sponsor: s.sponsor, guests: s.guests || 1 })),
+        ...rs.filter(r => r.kind === 'overnight' && !['cancelled', 'no_show'].includes(r.status))
+          .map(r => ({ id: r.id, who: lastFirst(r.name || '').split(',')[0] || r.name, guests: r.party_size || 0 })),
+      ]
+      const security = shifts.filter(x => !x.open && /security/i.test(`${x.role} ${x.dept}`)).map(x => ({ id: x.id, name: x.name, start: x.start, end: x.end }))
+      setD({ events, meals, golf, overnights, security })
     }
     load().catch(() => live && setD({ events: [], meals: { lunch: { tables: 0, covers: 0, flags: [] }, dinner: { tables: 0, covers: 0, flags: [] } }, golf: { players: 0 }, overnights: [] }))
     return () => { live = false }
-  }, [day, can.calendar, can.reservations])
+  }, [day, can.calendar, can.reservations, can.overnights])
   return d
 }

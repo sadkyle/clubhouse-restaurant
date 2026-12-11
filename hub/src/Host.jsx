@@ -35,6 +35,7 @@ function markers(r, ppl, date, personal) {
     if (a) out.push({ cls: 'mk-anniv' + (a === 'today' ? ' today' : ''), title: `Anniversary ${a === 'today' ? 'today' : a}` })
     if (personal && p.alert) out.push({ cls: 'mk-alert', title: `Alert: ${p.alert}` })
   }
+  if (r._over) out.push({ cls: 'mk-over', title: r._over })
   if (r.occasion || r.occasion_note) out.push({ cls: 'mk-occ', title: occasionLabel(r) })
   if (r.notes) out.push({ cls: 'mk-note', title: r.notes })
   return out

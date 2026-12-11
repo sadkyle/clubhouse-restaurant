@@ -8,6 +8,7 @@ import { SettingsPage } from './Settings.jsx'
 import { Dashboard } from './Dashboard.jsx'
 import { CalendarPage } from './Calendar.jsx'
 import { FunctionSheets } from '../fsheets/FSheets.jsx'
+import { GuestRooms } from '../rooms/GuestRooms.jsx'
 import { PublicInvoice } from '../fsheets/Invoices.jsx'
 
 const go = (to, replace) => { window.history[replace ? 'replaceState' : 'pushState'](null, '', to); window.dispatchEvent(new PopStateEvent('popstate')) }
@@ -65,6 +66,11 @@ function Routes({ acc }) {
     if (!canUse(acc.me, acc.tools, 'function-sheets')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path + window.location.search)} />
     return <FunctionSheets acc={acc} go={go} sub={fsm[1]} />
   }
+  const grm = path.match(/^\/guest-rooms(?:\/(invoices\/[0-9a-f-]{36}))?$/)
+  if (grm) {
+    if (!canUse(acc.me, acc.tools, 'guest-rooms')) return <Redirect to={acc.session ? '/' : '/sign-in?next=' + encodeURIComponent(path)} />
+    return <GuestRooms acc={acc} go={go} sub={grm[1]} />
+  }
   if (path === '/reorder') return <Home acc={acc} reorder />
   if (path !== '/') return <Redirect to="/" />
   return <Home acc={acc} />
@@ -111,7 +117,7 @@ function Home({ acc, reorder }) {
   const [work, setWork] = useState(null)   // tile keys while reordering
   useEffect(() => { setWork(reorder ? list.map(t => t.key) : null) }, [reorder, list.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = work ? work.map(k => list.find(t => t.key === k)).filter(Boolean) : list
-  const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff', staff: acc.me?.role === 'owner' || acc.me?.role === 'manager' }
+  const can = { calendar: canUse(acc.me, acc.tools, 'calendar'), reservations: canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff', staff: acc.me?.role === 'owner' || acc.me?.role === 'manager', overnights: (canUse(acc.me, acc.tools, 'reservations') && acc.me?.role !== 'staff') || canUse(acc.me, acc.tools, 'guest-rooms') }
   if (only.length === 1) return null
   return (
     <div className={'shell' + (reorder ? ' reordering' : '')}>
@@ -229,6 +235,9 @@ export function ToolIcon({ k }) {
   )
   if (k === 'winemenu') return (
     <svg {...p}><path d="M13 5h14v8a7 7 0 0 1-14 0z" /><path d="M20 20v11M14 35h12M13 11h14" /></svg>
+  )
+  if (k === 'guest-rooms') return (
+    <svg {...p}><path d="M5 30V12M5 22h30v8M35 30v-8" /><path d="M5 22v-4a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v4" /><path d="M18 22v-3a3 3 0 0 1 3-3h10a4 4 0 0 1 4 4v2" /></svg>
   )
   if (k === 'reservations') return (
     <svg {...p}><rect x="6" y="9" width="28" height="25" rx="2" /><path d="M6 16h28M13 6v6M27 6v6" /><path d="M15 25l3.5 3.5L26 21" /></svg>

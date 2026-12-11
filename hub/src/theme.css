@@ -503,6 +503,7 @@ a.hbtn { text-decoration: none; display: inline-flex; align-items: center; }
   .secbar button.set { font-size: 12px; }
 }
 .mk-occ { background: #6B8F3E; }
+.mk-over { background: #2F5274; }
 
 /* round 3 */
 .app { overflow: hidden; }

@@ -32,26 +32,30 @@ Decisions and logged tweaks live in the plan doc. This section is the technical 
 - Hub: clubhouse-hub-ten.vercel.app, Vercel project `prj_aLom1h8nwKKBwRgrkH3u9XVpkc2n`, team `team_GhoTZ2jHIE3SerUIxW8n6GPq`. Pushes to main deploy.
 - T's Tables: clubhouse-restaurant-floorplans.vercel.app, project `prj_DX3D6Amtmhdxfu7cngjxXsJ9g0vt`. Ignored Build Step (`git diff --quiet HEAD^ HEAD ./`): it rebuilds only when the newest commit touches `floorplans/`; if a floorplans change ships inside a multi-commit push, start its production deploy by hand.
 - Inventory (`sadkyle/applebrook-inventory`, applebrook-inventory.vercel.app) and Wine Menu (`sadkyle/applebrook-winemenu`, applebrook-winemenu.vercel.app) live in their own repos with their own pass rules ("build this pass"; never touch LCB codes or SKUs).
-- Supabase `rwwequdlmndyitlsyhjb`. Schemas: shell, club, fsheets, reservations, floorplans, inventory, winemenu, public.
+- Supabase `rwwequdlmndyitlsyhjb`. Schemas: shell, club, fsheets, reservations, floorplans, inventory, winemenu, guestrooms, public.
   - `club.members` (shared member list; client `members()` in `lib/supabase.js`), `club.events` (start_time/end_time, member_id, draft, floor_id), `club.floor_times`, `club.places`, `club.event_tags`, `club.tee_sheet`.
   - `fsheets.sheets` (one per event day), `fsheets.weeks` (Hurricane Sheet per Monday: `{ edits: { "eventId:day": { time, text, hidden, hl } }, extra: [{ id, day, time, text, hl, at }] }`, published_at), `fsheets.packages`, `fsheets.settings` (presets, distribution, emailPackets), `fsheets.invoices`.
+  - `guestrooms.rooms` (7 rooms: setup, tier, rate, status), `guestrooms.stays` (hold, confirmed, checked_in, checked_out, canceled; member_id sponsor, guest_id in the Guest Book, no_show, heard_from, cancel_fee, invoice_id), `guestrooms.stay_rooms` (room and rate per stay; a trigger blocks double-booking), `guestrooms.settings` (cancelFee, cancelHours, emails off). RPCs: `set_room_status` (anyone with the tool), `overnights_on(day)` (dashboard and the dining Overnight marker). Guest room invoices are `fsheets.invoices` rows with `stay_id`.
   - Rules: reads `shell.can_use(tool)`, writes `shell.can_edit(tool)`, package library `shell.has_perm('package-library')`, invoices managers only. Members: read with Reservations, Function Sheets or Calendar; write with Reservations.
-  - Edge functions: shell-admin, invoice-send, foretees-ingest (verify_jwt off, sync key auth; source in `hub/supabase/functions/`). `packet-send` is not written yet; `fsheets/send.js` only calls it when `emailPackets` is on.
+  - Edge functions: shell-admin, invoice-send, guest-room-email (Resend; does nothing while guestrooms settings has emails off), foretees-ingest (verify_jwt off, sync key auth; source in `hub/supabase/functions/`). `packet-send` is not written yet; `fsheets/send.js` only calls it when `emailPackets` is on.
 - Migrations that move or drop tables go through apply_migration, which asks Kyle to approve: tell him to watch for the prompt.
 
 ### Routes (hub)
 - `/` tiles, `/settings` (owner), `/sign-in`, `/set-password`, `/calendar`.
 - `/function-sheets` Hurricane Sheet (`?week=` a Monday); `/function-sheets/<event id>?day=` editor (`&build=1` opens the Event Wizard); `/events`, `/packages`, `/settings`, `/packet?week=`, `/invoices`, `/invoices/<id>`; `/invoice/<token>` public invoice.
+- `/guest-rooms` board (status left third, week calendar); `/guest-rooms/invoices/<id>` invoice (Send greyed while emails are off).
 - `/reservations/` (`?date=`), `/floorplans/` (build-time copy of T's Tables with `floorplans-gate.js`).
 
 ### Behavior worth knowing
 - Events block rooms only between start and end time; no times means all day. Draft events (blank sheets without a title and time) stay off the calendar, dashboard and room blocking. Event-blocked rooms can be booked with a manager PIN (saved as approved_by).
+- Guest Rooms: full access is managers with the tool (reception and managers); anyone else with it sees the board and changes room status only. Check in sets rooms Occupied, check out Vacant. A no-show bills every night until Heard from guest (at least one night); a late cancel bills cancelFee per room.
 - Function Sheets: autofill to the Hurricane Sheet is one way. Unpublished weeks and brand-new sheets autosave; published weeks open read-only behind Edit and save on Save/Done. Cloud is the master while Kyle tests; H drive becomes master when T takes over.
 
 ### Code map (hub/src)
 - `shell/`: Shell.jsx (routes, tiles), Settings.jsx, Calendar.jsx, EventSheet.jsx, Dashboard.jsx.
+- `rooms/`: GuestRooms.jsx (board, booking, stay card, settings), data.js, rooms.css.
 - `fsheets/`: FSheets.jsx (routes, All events), Hurricane.jsx + hurricane.js, NewSheet.jsx, SheetEditor.jsx (editor, Paper, charges), Builder.jsx (Event Wizard), Library.jsx, FsSettings.jsx, Invoices.jsx, Packet.jsx, docx.js, model.js, send.js.
 - Reservations: App.jsx, `lib/floor.js`, Booking.jsx, BookingModal.jsx, `lib/store.js`. `ui.jsx`: Sheet, SaveAsk, ExitApp, PinSheet, useDragBox. `lib/unsaved.js`: save prompts and close handling. `lib/access.js`: canUse, canEdit, hasPerm.
 
 ### Testing
-- Playwright against `vite preview` on 4173 with an in-memory PostgREST mock (mock.py), plus a Function Sheets pass and a Word packet check; Word files checked by converting with LibreOffice. The scripts live outside the repo, so rebuild them in a new session. Cloud sessions can't reach the live hub URL; check deploys through Vercel.
+- Playwright against `vite preview` on 4173 with an in-memory PostgREST mock (mock.py), plus a Function Sheets pass, a Guest Rooms pass (gr_test.py) and a Word packet check; Word files checked by converting with LibreOffice. The scripts live outside the repo, so rebuild them in a new session. Cloud sessions can't reach the live hub URL; check deploys through Vercel.

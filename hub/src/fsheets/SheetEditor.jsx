@@ -371,6 +371,21 @@ export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roo
   return (
     <article className={'paper' + (ro ? ' ro' : '') + (invoice ? ' inv' : '')} style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
       {invoice && <h1 className="invtitle">INVOICE</h1>}
+      {data.kind === 'stay' ? (
+        // Guest room stay invoice: guest, dates, sponsor, and the room charges.
+        <table className="fhead">
+          <tbody>
+            <tr>
+              <td colSpan={2}><span>Guest:</span> <Cell ro={ro} bold value={head.title} onChange={v => onHead('title', v)} /></td>
+              <td><span>Stay:</span> <Cell ro={ro} value={data.timing} onChange={v => setData(x => ({ ...x, timing: v }))} /></td>
+            </tr>
+            <tr>
+              <td colSpan={2}><span>Member Sponsor:</span> <Cell ro={ro} value={head.sponsor} onChange={v => onHead('sponsor', v)} /></td>
+              <td><span>Email:</span> <Cell ro={ro} value={head.email} onChange={v => onHead('email', v)} /></td>
+            </tr>
+          </tbody>
+        </table>
+      ) : <>
       <table className="fhead">
         <tbody>
           <tr>
@@ -405,6 +420,8 @@ export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roo
           <tr><td className="mtr"><span>Menu to Read:</span> <Cell ro={ro} value={data.menuToRead} onChange={v => setData(x => ({ ...x, menuToRead: v }))} /></td></tr>
         </tbody>
       </table>
+
+      </>}
 
       <Charges ro={ro} st={st} data={data} onCharges={cs => setData(x => ({ ...x, charges: cs }))} onOpen={onOpenCharge} onAdd={onAddCharge} />
     </article>

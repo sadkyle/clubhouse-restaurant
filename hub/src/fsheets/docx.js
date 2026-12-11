@@ -48,33 +48,41 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
   const sheetChildren = ({ head, day, data, roomNames, invoice }) => {
     const out = []
     if (invoice) out.push(...para('INVOICE', { bold: true, center: true, size: 36 }), gap())
-    out.push(table([
-      new TableRow({ children: [cell(labeled('Event:', head.title, { bold: true })), cell(labeled('Date:', day ? ordinal(day) : '')), cell(labeled('Timing:', data.timing))] }),
-      new TableRow({ children: [cell(labeled('Location:', data.location || roomNames), { span: 2 }), cell(labeled('Guest Count:', data.guests || head.guest_count, { bold: true }))] }),
-      new TableRow({ children: [cell(labeled('Contact:', head.contact), { span: 2 }), cell(labeled('Member Sponsor:', head.sponsor))] }),
-      new TableRow({ children: [cell(labeled('Phone:', head.phone), { span: 2 }), cell(labeled('Email:', head.email))] }),
-    ], W.head), gap())
+    if (data.kind === 'stay') {
+      // Guest room stay invoice: guest, stay dates, sponsor, then the charges.
+      out.push(table([
+        new TableRow({ children: [cell(labeled('Guest:', head.title, { bold: true }), { span: 2 }), cell(labeled('Stay:', data.timing))] }),
+        new TableRow({ children: [cell(labeled('Member Sponsor:', head.sponsor), { span: 2 }), cell(labeled('Email:', head.email))] }),
+      ], W.head), gap())
+    } else {
+      out.push(table([
+        new TableRow({ children: [cell(labeled('Event:', head.title, { bold: true })), cell(labeled('Date:', day ? ordinal(day) : '')), cell(labeled('Timing:', data.timing))] }),
+        new TableRow({ children: [cell(labeled('Location:', data.location || roomNames), { span: 2 }), cell(labeled('Guest Count:', data.guests || head.guest_count, { bold: true }))] }),
+        new TableRow({ children: [cell(labeled('Contact:', head.contact), { span: 2 }), cell(labeled('Member Sponsor:', head.sponsor))] }),
+        new TableRow({ children: [cell(labeled('Phone:', head.phone), { span: 2 }), cell(labeled('Email:', head.email))] }),
+      ], W.head), gap())
 
-    const foodRows = [headRow([['TIME', 13], ['FOOD MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]])]
-    for (const b of data.blocks) {
-      const lines = b.lines.filter(l => l.name || l.desc || l.price || l.qty)
-      if (!lines.length && !b.time && !b.place) continue
-      const rows = lines.length ? lines : [{ kind: 'item', name: '' }]
-      rows.forEach((l, i) => {
-        const tc = cell(i === 0 ? [...para(b.time, { center: true }), ...(b.place ? para(b.place, { center: true, italic: true }) : [])] : [], { merge: rows.length > 1 ? (i === 0 ? VerticalMergeType.RESTART : VerticalMergeType.CONTINUE) : undefined })
-        foodRows.push(new TableRow({ children: lineCells(l, tc) }))
-      })
+      const foodRows = [headRow([['TIME', 13], ['FOOD MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]])]
+      for (const b of data.blocks) {
+        const lines = b.lines.filter(l => l.name || l.desc || l.price || l.qty)
+        if (!lines.length && !b.time && !b.place) continue
+        const rows = lines.length ? lines : [{ kind: 'item', name: '' }]
+        rows.forEach((l, i) => {
+          const tc = cell(i === 0 ? [...para(b.time, { center: true }), ...(b.place ? para(b.place, { center: true, italic: true }) : [])] : [], { merge: rows.length > 1 ? (i === 0 ? VerticalMergeType.RESTART : VerticalMergeType.CONTINUE) : undefined })
+          foodRows.push(new TableRow({ children: lineCells(l, tc) }))
+        })
+      }
+      out.push(table(foodRows, W.food), gap())
+
+      const bev = data.bev.filter(l => l.name || l.desc || l.price || l.qty)
+      out.push(table([headRow([['BEVERAGE MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]]), ...(bev.length ? bev : [{ kind: 'item', name: '' }]).map(l => new TableRow({ children: lineCells(l) }))], W.bev), gap())
+
+      out.push(table([
+        headRow([['SETUP NOTES']]),
+        new TableRow({ children: [cell(para(data.setup, { bold: true, center: true }))] }),
+        new TableRow({ children: [cell(labeled('Menu to Read:', data.menuToRead))] }),
+      ], W.box), gap())
     }
-    out.push(table(foodRows, W.food), gap())
-
-    const bev = data.bev.filter(l => l.name || l.desc || l.price || l.qty)
-    out.push(table([headRow([['BEVERAGE MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]]), ...(bev.length ? bev : [{ kind: 'item', name: '' }]).map(l => new TableRow({ children: lineCells(l) }))], W.bev), gap())
-
-    out.push(table([
-      headRow([['SETUP NOTES']]),
-      new TableRow({ children: [cell(para(data.setup, { bold: true, center: true }))] }),
-      new TableRow({ children: [cell(labeled('Menu to Read:', data.menuToRead))] }),
-    ], W.box), gap())
 
     const c = charges(data, st)
     const v = (r, k) => (r.lo[k] || r.hi[k] ? showRange(r.lo[k], r.hi[k], st.estimate) : '')

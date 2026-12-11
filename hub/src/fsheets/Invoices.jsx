@@ -68,7 +68,7 @@ registerResolver('invoice', {
 })
 
 // Invoice editor: the same sheet, with actual counts, consumption and extra charges. The function sheet it came from stays as it was.
-export function InvoiceEditor({ go, id }) {
+export function InvoiceEditor({ go, id, back: backTo = '/function-sheets/invoices', noSend }) {
   const st = useFsSettings()
   const [inv, setInv] = useState(null)
   const [state, setState] = useState('')
@@ -92,7 +92,7 @@ export function InvoiceEditor({ go, id }) {
     save: push,
     stash: () => pending.current && { id: 'invoice-' + id, kind: 'invoice', label: `Invoice: ${pending.current.head?.title || 'untitled'}`, data: { id, patch: fields(pending.current) }, before: savedCopy.current && { patch: fields(savedCopy.current) } },
   })
-  if (err) return <Frame go={() => go('/function-sheets/invoices')}><div className="formerr" style={{ margin: 24 }}>{err}</div></Frame>
+  if (err) return <Frame go={() => go(backTo)}><div className="formerr" style={{ margin: 24 }}>{err}</div></Frame>
   if (!inv) return <div className="shell" />
 
   const save = patch => {
@@ -108,17 +108,17 @@ export function InvoiceEditor({ go, id }) {
     const blob = await buildDocx({ sheets: [{ head: inv.head, day: inv.day, data: inv.data, invoice: true }], st, title: `Invoice ${inv.head.title || ''}` })
     download(blob, fileName(`Invoice ${inv.head.title || ''} ${inv.day || ''}`) + '.docx')
   }
-  const back = () => go('/function-sheets/invoices')
+  const back = () => go(backTo)
   return (
     <div className="shell fsx">
       <header className="shellbar">
         <ExitApp />
-        <button className="hbtn" onClick={back}>‹ Invoices</button>
+        <button className="hbtn" onClick={back}>{backTo === '/guest-rooms' ? '‹ Guest Rooms' : '‹ Invoices'}</button>
         <span className="barttl ellip">{inv.head.title || 'Invoice'}</span>
         <span className="grow" />
         {state && <span className="savest">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state}</span>}
         <span className={'chip' + (inv.status === 'paid' ? ' ok' : '')}>{STATUS[inv.status]}</span>
-        <button className="hbtn" onClick={() => setModal('send')}>Send</button>
+        <button className="hbtn" disabled={noSend} onClick={() => setModal('send')}>Send</button>
         <button className="hbtn" onClick={() => setModal('more')}>More</button>
       </header>
       <div className="paperwrap">

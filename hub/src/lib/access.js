@@ -7,6 +7,7 @@ export const TOOLS = [
   { key: 'floorplans', name: 'Floor Plans', path: '/floorplans/' },
   { key: 'reservations', name: 'Reservations', path: '/reservations/' },
   { key: 'function-sheets', name: 'Function Sheets', path: '/function-sheets' },
+  { key: 'guest-rooms', name: 'Guest Rooms', path: '/guest-rooms' },
   { key: 'inventory', name: 'Inventory', path: '/inventory/' },
   { key: 'winemenu', name: 'Wine Menu', path: '/winemenu/' },
 ]
