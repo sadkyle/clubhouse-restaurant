@@ -6,7 +6,6 @@
 export const uid = () => Math.random().toString(36).slice(2, 10)
 export const newLine = (kind = 'item', more = {}) => ({ id: uid(), kind, name: '', desc: '', price: '', hi: '', qty: '', ...more })
 export const newBlock = (more = {}) => ({ id: uid(), time: '', place: '', lines: [newLine('head'), newLine('item')], ...more })
-export const KINDS = ['head', 'sub', 'item']
 
 export const DEFAULT_SETTINGS = { house: 0.2, foodTax: 0.06, bevTax: 0, estimate: 'range', font: 'Garamond', presets: [] }
 export const FONTS = {
@@ -24,7 +23,25 @@ export function defaultCharges(st = DEFAULT_SETTINGS) {
 }
 
 export function blankSheet(st) {
-  return { timing: '', location: '', guests: '', blocks: [newBlock()], bev: [newLine('item')], setup: '', menuToRead: '', charges: defaultCharges(st), exempt: false }
+  return { timing: '', location: '', guests: '', blocks: [newBlock({ lines: [] })], bev: [], setup: '', menuToRead: '', charges: defaultCharges(st), exempt: false }
+}
+
+// Menu edits shared by the toolbar and the Menus panel. which: 'food' (time blocks) or 'bev' (one list).
+const tableOf = (d, w) => (w === 'bev' ? [{ id: 'bev', time: '', place: '', lines: d.bev }] : d.blocks)
+const putTable = (d, w, bs) => (w === 'bev' ? { ...d, bev: bs[0].lines } : { ...d, blocks: bs })
+// Lines go in under the row afterId, or at the end when that row isn't there (the waiting empty row, or none).
+export function insertLines(d, w, afterId, lines) {
+  const bs = tableOf(d, w).map(b => ({ ...b, lines: [...b.lines] }))
+  const b = bs.find(x => x.lines.some(l => l.id === afterId)) || bs[bs.length - 1]
+  const i = b.lines.findIndex(l => l.id === afterId)
+  b.lines.splice(i < 0 ? b.lines.length : i + 1, 0, ...lines)
+  return putTable(d, w, bs)
+}
+// Heading on, or back to a dish. A row not on the sheet yet (the waiting row) goes in as a heading.
+export function toggleHead(d, w, id) {
+  const bs = tableOf(d, w)
+  if (!bs.some(b => b.lines.some(l => l.id === id))) return insertLines(d, w, null, [newLine('head', { id })])
+  return putTable(d, w, bs.map(b => ({ ...b, lines: b.lines.map(l => (l.id === id ? { ...l, kind: l.kind === 'head' ? 'item' : 'head' } : l)) })))
 }
 
 // Older or partial sheets get every key filled.
@@ -33,6 +50,7 @@ export function normalize(d, st) {
   const x = { ...b, ...(d || {}) }
   if (!Array.isArray(x.blocks) || !x.blocks.length) x.blocks = b.blocks
   if (!Array.isArray(x.bev)) x.bev = b.bev
+  if (x.bev.length === 1 && !x.bev[0].name && !x.bev[0].desc && !x.bev[0].price && !x.bev[0].qty) x.bev = []
   if (!Array.isArray(x.charges) || !x.charges.length) x.charges = b.charges
   return x
 }

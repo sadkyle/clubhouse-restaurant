@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { getEvent, sheetsFor, saveSheet, saveEvent, deleteEvent, diningRooms, daysOf, createInvoice, getWeek, moveSheetDay, readyForCalendar, searchMembers, memberName, memberPhone } from '../lib/club.js'
+import { getEvent, sheetsFor, saveSheet, saveEvent, deleteEvent, diningRooms, daysOf, createInvoice, getWeek, moveSheetDay, readyForCalendar, searchMembers, memberName, memberPhone, listPackages } from '../lib/club.js'
 import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { Sheet, Switch, ExitApp, SaveAsk } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
-import { normalize, blankSheet, newLine, newBlock, lineRange, money, charges, showRange, uid, num, FONTS, KINDS } from './model.js'
+import { normalize, blankSheet, newLine, newBlock, lineRange, money, charges, showRange, uid, num, FONTS, barLine, insertLines, toggleHead } from './model.js'
 import { useFsSettings, usePlaces } from './settings.js'
 import { mondayOf, timesIn } from './hurricane.js'
 import { emailPacket } from './send.js'
@@ -17,8 +17,6 @@ const ordinalDate = d => {
   const n = dt.getDate(), s = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'
   return `${dt.toLocaleDateString('en-US', { weekday: 'long' })}, ${dt.toLocaleDateString('en-US', { month: 'long' })} ${n}${s}, ${dt.getFullYear()}`
 }
-const KIND_LABEL = { head: 'H', sub: 'C', item: 'D' }
-const KIND_NAME = { head: 'Heading', sub: 'Course', item: 'Dish' }
 const params = () => new URLSearchParams(window.location.search)
 // Line, block and charge ids in order: a change here is structural (add, remove, move) and always gets its own undo step.
 const shape = d => [...d.blocks.map(b => b.id + ':' + b.lines.map(l => l.id + l.kind).join(',')), d.bev.map(l => l.id + l.kind).join(','), (d.charges || []).map(c => c.id).join(',')].join('|')
@@ -52,6 +50,8 @@ export function SheetEditor({ acc, go, eventId }) {
   const [unlocked, setUnlocked] = useState(false)
   const [, setTick] = useState(0)
   const [err, setErr] = useState('')
+  const [cur, setCur] = useState(null) // the menu row being edited: { which, id }
+  const [menus, setMenus] = useState(false)
   const timers = useRef({})
   const norm = useRef({}) // day -> { src, st, data }, so unsaved defaults keep stable ids between renders
   const hist = useRef({ past: [], future: [], at: 0 })
@@ -151,10 +151,10 @@ export function SheetEditor({ acc, go, eventId }) {
   const roomNames = (ev.rooms || []).map(k => rooms.find(r => r.key === k)?.name || k).join(', ')
 
   // Undo history: a snapshot before each change. Typing in one spot within a second is one step.
-  const snap = (force, sig) => {
+  const snap = (force, sig, prev) => {
     const h = hist.current, now = Date.now()
     if (!force && now - h.at < 1000 && h.sig === sig) { h.at = now; return }
-    h.past.push({ day, sheet: sheets[day] ?? null, ev })
+    h.past.push({ day, sheet: prev !== undefined ? prev : sheets[day] ?? null, ev })
     if (h.past.length > 200) h.past.shift()
     h.future = []; h.at = now; h.sig = sig
     setTick(t => t + 1)
@@ -172,8 +172,10 @@ export function SheetEditor({ acc, go, eventId }) {
   }
   const setData = fn => {
     if (ro) return
-    const next = fn(data)
-    snap(shape(next) !== shape(data), 'sheet:' + day)
+    // Fast typing can run ahead of a render: build on the newest copy, not this render's.
+    const base = norm.current[day]?.data || data
+    const next = fn(base)
+    snap(shape(next) !== shape(base), 'sheet:' + day, norm.current[day]?.src !== undefined ? norm.current[day].src : undefined)
     putSheet(day, next)
     // Timing typed on a sheet gives an event with no times its times.
     if (next.timing !== data.timing && !ev.start_time && day === ev.start_date) {
@@ -259,9 +261,17 @@ export function SheetEditor({ acc, go, eventId }) {
         </nav>
       )}
       <datalist id="fsplaces">{places.map(p => <option key={p} value={p} />)}</datalist>
-      <div className="paperwrap">
-        <Paper ro={ro} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
+      {!ro && <Toolbar shift={menus} cur={cur} isHead={!!cur && lineOf(data, cur)?.kind === 'head'} menus={menus} onMenus={() => setMenus(!menus)}
+        onHeading={() => {
+          const was = lineOf(data, cur)
+          setData(x => toggleHead(x, cur.which, cur.id))
+          focusRow(cur.id, was?.kind === 'head' ? 'name' : 'time')
+        }} />}
+      <div className={'paperwrap' + (menus && !ro ? ' withmenus' : '')}>
+        <Paper ro={ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
           onOpenCharge={c => setModal({ charge: c })} onAddCharge={() => setModal('add')} />
+        {menus && !ro && <MenuPanel onClose={() => setMenus(false)}
+          onAdd={(which, lines) => { setData(x => insertLines(x, which, cur?.which === which ? cur.id : null, lines)); setCur({ which, id: lines[lines.length - 1].id }); focusRow(lines[lines.length - 1].id, 'desc') }} />}
       </div>
 
       {modal === 'unlock' && (
@@ -366,7 +376,7 @@ function SponsorCell({ value, onPick, onText }) {
   )
 }
 // onHeadMany (sheet editor only) turns Member Sponsor into a member search; onDate lets a single-day event change its date.
-export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice }) {
+export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow }) {
   const pickSponsor = (m, fill) => onHeadMany({ sponsor: memberName(m), member_id: m.id, ...(fill ? { email: m.email || '', phone: memberPhone(m) } : {}) })
   return (
     <article className={'paper' + (ro ? ' ro' : '') + (invoice ? ' inv' : '')} style={{ '--pf': FONTS[st.font] || FONTS.Garamond }}>
@@ -410,8 +420,8 @@ export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roo
         </tbody>
       </table>
 
-      <MenuTable ro={ro} st={st} head="FOOD MENU" timeCol blocks={data.blocks} onBlocks={blocks => setData(x => ({ ...x, blocks }))} />
-      <MenuTable ro={ro} st={st} head="BEVERAGE MENU" blocks={[{ id: 'bev', lines: data.bev }]} onBlocks={b => setData(x => ({ ...x, bev: b[0].lines }))} />
+      <MenuTable ro={ro} st={st} head="FOOD MENU" timeCol which="food" onRow={onRow} blocks={data.blocks} onBlocks={fn => setData(x => ({ ...x, blocks: fn(x.blocks) }))} />
+      <MenuTable ro={ro} st={st} head="BEVERAGE MENU" which="bev" onRow={onRow} blocks={[{ id: 'bev', lines: data.bev }]} onBlocks={fn => setData(x => ({ ...x, bev: fn([{ id: 'bev', lines: x.bev }])[0].lines }))} />
 
       <table className="fbox">
         <thead><tr><th>SETUP NOTES</th></tr></thead>
@@ -444,7 +454,7 @@ export function Frame({ go, onBack, title, right, children }) {
 }
 
 // Click-to-edit text. Looks like the printed sheet until focused.
-function Cell({ value, onChange, ro, multi, center, bold, italic, ph, list, className = '' }) {
+function Cell({ value, onChange, ro, multi, center, bold, italic, ph, list, className = '', ...more }) {
   const ref = useRef(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -452,78 +462,202 @@ function Cell({ value, onChange, ro, multi, center, bold, italic, ph, list, clas
   })
   const cls = 'cell' + (center ? ' c' : '') + (bold ? ' b' : '') + (italic ? ' i' : '') + (className ? ' ' + className : '')
   if (ro) return <span className={cls + ' rov'}>{value || ph || ''}</span>
-  const p = { ref, className: cls, value: value || '', placeholder: ph || '', onChange: e => onChange(e.target.value), spellCheck: true }
+  const p = { ref, className: cls, value: value || '', placeholder: ph || '', onChange: e => onChange(e.target.value), spellCheck: true, ...more }
   return multi ? <textarea rows={1} {...p} /> : <input {...p} list={list} />
 }
 
 // TIME | FOOD MENU | PRICE | QTY | TOTAL, or the beverage version without a time column.
-function MenuTable({ head, blocks, onBlocks, timeCol, ro, st }) {
+// Works like a table in Word: one empty dish row always waits at the bottom, Enter adds a row below, Tab runs across.
+// A time on any row starts a new time block there (stored as blocks); clearing it joins the row to the block above.
+// Focus moves right after the next render (in the same key press), so the following keys land in the new row.
+let wantFocus = null
+const takeFocus = () => {
+  if (!wantFocus) return
+  const r = document.querySelector(`[data-row="${wantFocus.id}"]`)
+  const el = r && (r.querySelector(`[data-f="${wantFocus.f}"]`) || r.querySelector('[data-f="name"]'))
+  if (!el) return
+  wantFocus = null
+  el.focus(); if (el.setSelectionRange) { const n = el.value.length; el.setSelectionRange(n, n) }
+}
+const focusRow = (id, f = 'name') => { wantFocus = { id, f }; takeFocus(); if (wantFocus) setTimeout(takeFocus, 0) }
+const lineOf = (d, c) => c && (c.which === 'bev' ? d.bev : d.blocks.flatMap(b => b.lines)).find(l => l.id === c.id)
+const emptyLine = l => !l.name && !l.desc && !l.price && !l.hi && !l.qty
+
+function MenuTable({ head, blocks, onBlocks, timeCol, ro, st, which, onRow }) {
   const [drag, setDrag] = useState(null) // { b, i }
-  const setBlock = (bi, fn) => onBlocks(blocks.map((b, i) => (i === bi ? fn(b) : b)))
-  const setLine = (bi, li, patch) => setBlock(bi, b => ({ ...b, lines: b.lines.map((l, i) => (i === li ? { ...l, ...patch } : l)) }))
-  const addLine = (bi, at, kind) => setBlock(bi, b => { const ls = [...b.lines]; ls.splice(at, 0, newLine(kind)); return { ...b, lines: ls } })
-  const delLine = (bi, li) => setBlock(bi, b => ({ ...b, lines: b.lines.filter((_, i) => i !== li) }))
-  const nextKind = k => KINDS[(KINDS.indexOf(k) + 1) % KINDS.length]
+  const ph = useRef(uid()) // the waiting empty row
+  if (blocks.some(b => b.lines.some(l => l.id === ph.current))) ph.current = uid()
+  const clone = bs => bs.map(b => ({ ...b, lines: [...b.lines] }))
+  const tidy = bs => { const k = bs.filter(b => b.lines.length); return k.length ? k : [{ ...bs[0], time: '', place: '', lines: [] }] }
+  const at = (bs, id) => { for (let bi = 0; bi < bs.length; bi++) { const li = bs[bi].lines.findIndex(l => l.id === id); if (li >= 0) return { bi, li } } return null }
+  // Every change works on the newest blocks and finds its row by id, so quick typing never drops a key.
+  const edit = fn => onBlocks(bs => fn(clone(bs)))
+
+  const rows = []
+  blocks.forEach((b, bi) => b.lines.forEach((l, li) => rows.push({ l, bi, li, first: li === 0 })))
+  const lastB = blocks.length - 1
+  if (!ro) rows.push({ l: newLine('item', { id: ph.current }), bi: lastB, li: blocks[lastB].lines.length, first: !blocks[lastB].lines.length, ph: true })
+
+  const setLine = (r, patch) => edit(bs => {
+    const p = at(bs, r.l.id)
+    if (p) bs[p.bi].lines[p.li] = { ...bs[p.bi].lines[p.li], ...patch }
+    else bs[bs.length - 1].lines.push({ ...r.l, ...patch })
+    return bs
+  })
+  const setTime = (r, v) => edit(bs => {
+    let p = at(bs, r.l.id)
+    if (!p) {
+      if (!v) return bs
+      const last = bs[bs.length - 1]
+      if (!last.lines.length) { bs[bs.length - 1] = { ...last, time: v, lines: [r.l] }; return bs }
+      bs.push(newBlock({ time: v, lines: [r.l] })); return bs
+    }
+    const b = bs[p.bi]
+    if (p.li === 0) {
+      bs[p.bi] = { ...b, time: v }
+      if (!v && p.bi > 0 && !b.place) { bs[p.bi - 1].lines.push(...b.lines); bs.splice(p.bi, 1) }
+    } else if (v) {
+      bs.splice(p.bi + 1, 0, newBlock({ time: v, lines: b.lines.slice(p.li) }))
+      bs[p.bi] = { ...b, lines: b.lines.slice(0, p.li) }
+    }
+    return tidy(bs)
+  })
+  const addBelow = r => {
+    const n = newLine('item')
+    let added = false
+    edit(bs => {
+      const p = at(bs, r.l.id)
+      if (p) bs[p.bi].lines.splice(p.li + 1, 0, n)
+      else if (!emptyLine(r.l)) bs[bs.length - 1].lines.push(r.l, n)
+      else return bs
+      added = true
+      return bs
+    })
+    if (added) focusRow(n.id)
+  }
+  const del = (r, refocus) => {
+    if (r.ph) return
+    const i = rows.indexOf(r); const prev = rows[i - 1]
+    edit(bs => { const p = at(bs, r.l.id); if (p) bs[p.bi].lines.splice(p.li, 1); return tidy(bs) })
+    if (refocus && prev) focusRow(prev.l.id, prev.l.kind === 'item' ? 'desc' : 'name')
+  }
+  const keys = (r, f) => e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (f === 'time') focusRow(r.l.id, 'name'); else addBelow(r) }
+    else if (e.key === 'Backspace' && f === 'name' && !e.target.value && emptyLine(r.l) && !(r.first && (blocks[r.bi].time || blocks[r.bi].place))) { e.preventDefault(); del(r, true) }
+  }
   const drop = (bi, li) => {
     if (!drag) return
-    const next = blocks.map(b => ({ ...b, lines: [...b.lines] }))
-    const [moved] = next[drag.b].lines.splice(drag.i, 1)
-    const at = drag.b === bi && drag.i < li ? li - 1 : li
-    next[bi].lines.splice(at, 0, moved)
+    const d = drag
     setDrag(null)
-    onBlocks(next)
+    edit(next => {
+      const [moved] = next[d.b].lines.splice(d.i, 1)
+      next[bi].lines.splice(d.b === bi && d.i < li ? li - 1 : li, 0, moved)
+      return tidy(next)
+    })
   }
-  const cols = timeCol ? 5 : 4
+  useLayoutEffect(takeFocus)
+  const report = e => { const el = e.target.closest('[data-row]'); if (el && onRow) onRow({ which, id: el.dataset.row }) }
+
   return (
-    <table className="fmenu">
+    <table className={'fmenu' + (ro ? '' : ' ed')} onFocus={report}>
       <colgroup>{timeCol && <col style={{ width: '13%' }} />}<col /><col style={{ width: '11.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '12%' }} /></colgroup>
       <thead><tr>{timeCol && <th>TIME</th>}<th>{head}</th><th>PRICE</th><th>QTY</th><th>TOTAL</th></tr></thead>
-      {blocks.map((b, bi) => (
-        <tbody key={b.id} className="fblock">
-          {b.lines.map((l, li) => {
-            const r = lineRange(l)
-            return (
-              <tr key={l.id} className={'fline ' + l.kind + (drag && drag.b === bi && drag.i === li ? ' dragging' : '')}
-                onDragOver={e => { if (drag) e.preventDefault() }} onDrop={() => drop(bi, li)}>
-                {timeCol && li === 0 && (
-                  <td className="ftime" rowSpan={b.lines.length + (ro ? 0 : 1)}>
-                    <Cell ro={ro} multi value={b.time} onChange={v => setBlock(bi, x => ({ ...x, time: v }))} />
-                    <Cell ro={ro} list="fsplaces" value={b.place} onChange={v => setBlock(bi, x => ({ ...x, place: v }))} className="i" />
-                    {!ro && blocks.length > 1 && <button className="mini del" aria-label="Remove time block" onClick={() => onBlocks(blocks.filter((_, i) => i !== bi))}>×</button>}
-                  </td>
+      <tbody>
+        {rows.map(r => {
+          const { l } = r
+          const b = blocks[r.bi]
+          const lr = lineRange(l)
+          const isHead = l.kind === 'head'
+          const tools = !ro && !r.ph && (
+            <span className="ltools">
+              <span className="grip" draggable onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setDrag({ b: r.bi, i: r.li }) }} onDragEnd={() => setDrag(null)} aria-label="Drag">⋮⋮</span>
+              <button className="mini del" tabIndex={-1} aria-label="Remove line" onClick={() => del(r)}>×</button>
+            </span>
+          )
+          return (
+            <tr key={l.id} data-row={l.id} className={'fline ' + l.kind + (r.first ? ' bstart' : '') + (r.ph ? ' ph' : '') + (drag && drag.b === r.bi && drag.i === r.li ? ' dragging' : '')}
+              onDragOver={e => { if (drag) e.preventDefault() }} onDrop={() => drop(r.bi, r.li)}>
+              {timeCol && (
+                <td className="ftime">
+                  {tools}
+                  <Cell ro={ro} multi value={r.first ? b.time : ''} data-f="time" tabIndex={isHead ? 0 : -1} aria-label="Time" onChange={v => setTime(r, v)} onKeyDown={keys(r, 'time')} />
+                  {r.first && (b.time || b.place) && <Cell ro={ro} list="fsplaces" value={b.place} tabIndex={-1} aria-label="Place" onChange={v => edit(bs => { const p = at(bs, r.l.id); if (p) bs[p.bi] = { ...bs[p.bi], place: v }; return bs })} className="i" />}
+                </td>
+              )}
+              <td className="fitem">
+                {!timeCol && tools}
+                <span className="lab" data-lab={!ro && l.kind === 'item' ? 'Item' : undefined}>
+                  <Cell ro={ro} center bold={l.kind !== 'sub'} italic={l.kind === 'sub'} multi value={l.name} data-f="name" aria-label={isHead ? 'Heading' : 'Item'} onChange={v => setLine(r, { name: v })} onKeyDown={keys(r, 'name')} />
+                </span>
+                {(l.kind === 'item' && (!ro || l.desc)) && (
+                  <span className="lab" data-lab={ro ? undefined : 'Description'}>
+                    <Cell ro={ro} center italic multi value={l.desc} data-f="desc" aria-label="Description" onChange={v => setLine(r, { desc: v })} onKeyDown={keys(r, 'desc')} className="desc" />
+                  </span>
                 )}
-                <td className="fitem">
-                  {!ro && (
-                    <span className="ltools">
-                      <span className="grip" draggable onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setDrag({ b: bi, i: li }) }} onDragEnd={() => setDrag(null)} aria-label="Drag">⋮⋮</span>
-                      <button className="mini" aria-label={KIND_NAME[l.kind]} onClick={() => setLine(bi, li, { kind: nextKind(l.kind) })}>{KIND_LABEL[l.kind]}</button>
-                      <button className="mini" aria-label="Add line below" onClick={() => addLine(bi, li + 1, 'item')}>+</button>
-                      <button className="mini del" aria-label="Remove line" onClick={() => delLine(bi, li)}>×</button>
-                    </span>
-                  )}
-                  <Cell ro={ro} center bold={l.kind !== 'sub'} italic={l.kind === 'sub'} multi value={l.name} onChange={v => setLine(bi, li, { name: v })} className={l.kind === 'head' ? 'u' : ''} />
-                  {(l.kind === 'item' && (!ro || l.desc)) && <Cell ro={ro} center italic multi value={l.desc} onChange={v => setLine(bi, li, { desc: v })} className="desc" />}
-                </td>
-                <td className="fnum">
-                  <Cell ro={ro} value={l.price} onChange={v => setLine(bi, li, { price: v })} />
-                  {num(l.hi) != null && <span className="hito">to<Cell ro={ro} value={l.hi} onChange={v => setLine(bi, li, { hi: v })} /></span>}
-                </td>
-                <td className="fnum"><Cell ro={ro} value={l.qty} onChange={v => setLine(bi, li, { qty: v })} /></td>
-                <td className={'fnum tot' + (r && r[1] > r[0] ? ' est' : '')}>{r ? showRange(r[0], r[1], st.estimate) : ''}</td>
-              </tr>
-            )
-          })}
-          {!ro && (
-            <tr className="faddrow"><td colSpan={cols - (timeCol ? 1 : 0)}>
-              <button className="addln" onClick={() => addLine(bi, b.lines.length, 'item')}>+ Dish</button>
-              <button className="addln" onClick={() => addLine(bi, b.lines.length, 'sub')}>+ Course</button>
-              <button className="addln" onClick={() => addLine(bi, b.lines.length, 'head')}>+ Heading</button>
-              {timeCol && bi === blocks.length - 1 && <button className="addln" onClick={() => onBlocks([...blocks, newBlock()])}>+ Time block</button>}
-            </td></tr>
-          )}
-        </tbody>
-      ))}
+              </td>
+              <td className="fnum">
+                <Cell ro={ro} value={l.price} aria-label="Price" onChange={v => setLine(r, { price: v })} onKeyDown={keys(r, 'price')} />
+                {num(l.hi) != null && <span className="hito">to<Cell ro={ro} value={l.hi} onChange={v => setLine(r, { hi: v })} onKeyDown={keys(r, 'hi')} /></span>}
+              </td>
+              <td className="fnum"><Cell ro={ro} value={l.qty} aria-label="Quantity" onChange={v => setLine(r, { qty: v })} onKeyDown={keys(r, 'qty')} /></td>
+              <td className={'fnum tot' + (lr && lr[1] > lr[0] ? ' est' : '')}>{lr ? showRange(lr[0], lr[1], st.estimate) : ''}</td>
+            </tr>
+          )
+        })}
+      </tbody>
     </table>
+  )
+}
+
+// Editing toolbar over the sheet: Heading flips the current row; Menus opens the package dishes on the side.
+function Toolbar({ cur, isHead, onHeading, menus, onMenus, shift }) {
+  return (
+    <div className={'ftools' + (shift ? ' shift' : '')}>
+      <button className={'tbtn' + (isHead ? ' on' : '')} aria-pressed={isHead} disabled={!cur} onMouseDown={e => e.preventDefault()} onClick={onHeading}>Heading</button>
+      <span className="grow" />
+      <button className={'tbtn' + (menus ? ' on' : '')} aria-pressed={menus} onClick={onMenus}>Menus</button>
+    </div>
+  )
+}
+
+// Package dishes on the side: click a dish to drop it in under the current row.
+function MenuPanel({ onAdd, onClose }) {
+  const [pkgs, setPkgs] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { listPackages().then(setPkgs).catch(e => { setErr(e.message); setPkgs([]) }) }, [])
+  const food = (pkgs || []).filter(p => p.kind === 'food')
+  const bev = (pkgs || []).filter(p => p.kind === 'bev')
+  const pp = v => (num(v) != null ? money(num(v)) : '')
+  return (
+    <aside className="fmenus" aria-label="Menus">
+      <div className="fmhead"><b>Menus</b><button className="x" aria-label="Close" onClick={onClose}>×</button></div>
+      {err && <div className="formerr">{err}</div>}
+      <div className="fmbody">
+        {food.map(p => (
+          <section key={p.id} className={'fmpkg' + (open === p.id ? ' open' : '')}>
+            <button className="fmname" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}><b>{p.name}</b><small>{num(p.price) != null ? `${pp(p.price)}pp` : ''}</small></button>
+            {open === p.id && <>
+              <button className="fmitem fmwhole" onClick={() => onAdd('food', [newLine('head', { name: p.name, price: num(p.price) != null ? String(p.price) : '' })])}><b>{p.name}</b><small>Heading</small></button>
+              {(p.courses || []).map((c, ci) => (
+                <div key={ci} className="fmcourse">
+                  {(p.courses.length > 1 || c.name !== p.name) && <h4>{c.name}</h4>}
+                  {c.items.map((it, ii) => (
+                    <button key={ii} className="fmitem" onClick={() => onAdd('food', [newLine('item', { name: it.name, desc: it.desc || '', price: num(it.price) != null ? String(it.price) : '' })])}>
+                      <b>{it.name}</b>{it.desc && <small>{it.desc}</small>}{num(it.price) != null && <em>{pp(it.price)}</em>}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </>}
+          </section>
+        ))}
+        {!!bev.length && <h3>Bar</h3>}
+        {bev.map(p => (
+          <button key={p.id} className="fmitem" onClick={() => onAdd('bev', [barLine(p, 1, '')])}><b>{p.name}</b>{p.includes && <small>{p.includes}</small>}{num(p.price) != null && <em>{pp(p.price)}</em>}</button>
+        ))}
+      </div>
+    </aside>
   )
 }
 

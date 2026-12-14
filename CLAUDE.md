@@ -49,12 +49,13 @@ Decisions and logged tweaks live in the plan doc. This section is the technical 
 ### Behavior worth knowing
 - Events block rooms only between start and end time; no times means all day. Draft events (blank sheets without a title and time) stay off the calendar, dashboard and room blocking. Event-blocked rooms can be booked with a manager PIN (saved as approved_by).
 - Guest Rooms: full access is managers with the tool (reception and managers); anyone else with it sees the board and changes room status only. Check in sets rooms Occupied, check out Vacant. A no-show bills every night until Heard from guest (at least one night); a late cancel bills cancelFee per room.
+- Function Sheets menu table: no add buttons; one empty dish row always waits at the bottom, Enter adds a row, Tab runs across (dish time boxes are skipped). A time on any row splits it into a new time block (`blocks` stay the stored shape, so Word export is unchanged); clearing it joins the row back. Heading on the toolbar flips the current row.
 - Function Sheets: autofill to the Hurricane Sheet is one way. Unpublished weeks and brand-new sheets autosave; published weeks open read-only behind Edit and save on Save/Done. Cloud is the master while Kyle tests; H drive becomes master when T takes over.
 
 ### Code map (hub/src)
 - `shell/`: Shell.jsx (routes, tiles), Settings.jsx, Calendar.jsx, EventSheet.jsx, Dashboard.jsx.
 - `rooms/`: GuestRooms.jsx (board, booking, stay card, settings), data.js, rooms.css.
-- `fsheets/`: FSheets.jsx (routes, All events), Hurricane.jsx + hurricane.js, NewSheet.jsx, SheetEditor.jsx (editor, Paper, charges), Builder.jsx (Event Wizard), Library.jsx, FsSettings.jsx, Invoices.jsx, Packet.jsx, docx.js, model.js, send.js.
+- `fsheets/`: FSheets.jsx (routes, All events), Hurricane.jsx + hurricane.js, NewSheet.jsx, SheetEditor.jsx (editor, Paper, menu table, Heading/Menus toolbar, Menus panel, charges), Builder.jsx (Event Wizard), Library.jsx, FsSettings.jsx, Invoices.jsx, Packet.jsx, docx.js, model.js, send.js.
 - Reservations: App.jsx, `lib/floor.js`, Booking.jsx, BookingModal.jsx, `lib/store.js`. `ui.jsx`: Sheet, SaveAsk, ExitApp, PinSheet, useDragBox. `lib/unsaved.js`: save prompts and close handling. `lib/access.js`: canUse, canEdit, hasPerm.
 
 ### Testing
