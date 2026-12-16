@@ -1,101 +1,131 @@
-// Word export in T's layout: Garamond 14pt, gray headers (B3B3B3), Letter with 1 inch margins.
+// Word export laid out by the sheet template (page, font, sizes, spacing, sections), the same one the screen uses.
 // Loaded on demand so the docx library only downloads when someone exports.
 import { lineRange, charges, showRange } from './model.js'
 import { weekTitle, dayName, monthDay } from './hurricane.js'
+import { activeLayout, gridColumns, pageSize, SPACING } from './layout.js'
+import { cellValue, CHARGE_W } from './Paper.jsx'
 
-const GRAY = 'B3B3B3'
-const ordinal = d => {
-  const dt = new Date(d + 'T12:00:00'), n = dt.getDate()
-  const s = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'
-  return `${dt.toLocaleDateString('en-US', { weekday: 'long' })}, ${dt.toLocaleDateString('en-US', { month: 'long' })} ${n}${s}, ${dt.getFullYear()}`
-}
 const FONT_NAME = { Garamond: 'Garamond', 'Times New Roman': 'Times New Roman', Georgia: 'Georgia', Calibri: 'Calibri' }
 
 export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheets' }) {
   const D = await import('docx')
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, VerticalMergeType, PageBreak, TableLayoutType, HighlightColor } = D
-  const font = FONT_NAME[st.font] || 'Garamond'
-  const size = 28
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, VerticalMergeType, PageBreak, TableLayoutType, HighlightColor, PageOrientation } = D
+  const L = activeLayout(st)
+  const font = FONT_NAME[L.font] || 'Garamond'
+  const size = Math.round(L.size * 2), small = Math.round((L.size - 2) * 2), tiny = Math.round((L.size - 3) * 2)
+  const sp = SPACING[L.spacing] || SPACING.normal
+  const GRAY = String(L.shade || '#B3B3B3').replace('#', '').toUpperCase()
+  const pg = pageSize(L), m = L.page.margins
+  const tw = v => Math.round(v * 1440)
+  const W = tw(pg.w) - tw(m.l) - tw(m.r) // printable width in twips
+  const ALIGN = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT }
+  const spacing = { line: Math.round(240 * sp.lh) }
   const run = (text, o = {}) => new TextRun({ text: String(text ?? ''), font, size: o.size || size, bold: o.bold, italics: o.italic, underline: o.underline ? {} : undefined, color: o.color, allCaps: o.caps })
   // A paragraph per line of text, so line breaks typed into a cell carry over.
-  const para = (text, o = {}) => String(text ?? '').split('\n').map(t => new Paragraph({ alignment: o.center ? AlignmentType.CENTER : o.right ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [run(t, o)] }))
-  const labeled = (label, value, o = {}) => [new Paragraph({ children: [run(label + ' ', { bold: true }), ...String(value || '').split('\n').flatMap((t, i) => (i ? [new TextRun({ break: 1 }), run(t, o)] : [run(t, o)]))] })]
+  const para = (text, o = {}) => String(text ?? '').split('\n').map(t => new Paragraph({ spacing, alignment: o.center ? AlignmentType.CENTER : o.right ? AlignmentType.RIGHT : ALIGN[o.align] || AlignmentType.LEFT, children: [run(t, o)] }))
+  const margins = { top: sp.pad * 15, bottom: sp.pad * 15, left: 90, right: 90 }
   const cell = (children, o = {}) => new TableCell({
     children: children.length ? children : [new Paragraph('')],
-    columnSpan: o.span, verticalMerge: o.merge,
+    columnSpan: o.span, verticalMerge: o.merge, margins,
     shading: o.head ? { type: ShadingType.CLEAR, color: 'auto', fill: GRAY } : undefined,
-      })
-  // Letter with 1 inch margins leaves 9360 twips of width.
-  const W = { head: [3120, 3120, 3120], food: [1170, 4590, 1260, 900, 1440], bev: [5760, 1260, 900, 1440], box: [9360], charges: [1560, 1300, 1300, 1300, 1300, 1300, 1300] }
-  const table = (rows, widths) => new Table({ rows, columnWidths: widths, layout: TableLayoutType.FIXED, width: { size: 9360, type: WidthType.DXA } })
+  })
+  const widths = pcts => { const ws = pcts.map(p => Math.round(W * p / 100)); ws[ws.length - 1] = W - ws.slice(0, -1).reduce((a, b) => a + b, 0); return ws }
+  const table = (rows, ws) => new Table({ rows, columnWidths: ws, layout: TableLayoutType.FIXED, width: { size: W, type: WidthType.DXA } })
   const gap = () => new Paragraph({ children: [run('', { size: 12 })] })
-  const headRow = labels => new TableRow({ tableHeader: true, children: labels.map(([l, w, span]) => cell(para(l, { bold: true, center: true, size: w && w <= 18 ? 24 : size }), { head: true, span })) })
+  const headRow = labels => new TableRow({ tableHeader: true, children: labels.map(([l, span]) => cell(para(l, { bold: true, center: true }), { head: true, span })) })
 
   const lineCells = (l, timeCell) => {
     const r = lineRange(l)
-    const name = l.kind === 'sub' ? para(l.name, { italic: true, caps: true, center: true, size: 24 }) : para(l.name, { bold: true, underline: l.kind === 'head', center: true })
-    const desc = l.kind === 'item' && l.desc ? para(l.desc, { italic: true, center: true, size: 24 }) : []
+    const name = l.kind === 'sub' ? para(l.name, { italic: true, caps: true, center: true, size: small }) : para(l.name, { bold: true, underline: l.kind === 'head', center: true })
+    const desc = l.kind === 'item' && l.desc ? para(l.desc, { italic: true, center: true, size: small }) : []
     const price = l.price ? (l.hi ? `${l.price} to ${l.hi}` : l.price) : ''
     return [
       ...(timeCell ? [timeCell] : []),
       cell([...name, ...desc]),
-      cell(para(price, { center: true, size: 24 })),
-      cell(para(l.qty, { center: true, size: 24 })),
-      cell(para(r ? showRange(r[0], r[1], st.estimate) : '', { center: true, size: 24 })),
+      cell(para(price, { center: true, size: small })),
+      cell(para(l.qty, { center: true, size: small })),
+      cell(para(r ? showRange(r[0], r[1], st.estimate) : '', { center: true, size: small })),
     ]
+  }
+
+  // A grid box: label and value on one line, label above, or value alone; fixed text as typed.
+  const gridCell = (cl, ctx) => {
+    const sz = cl.size ? Math.round(cl.size * 2) : size
+    const value = cellValue(cl, ctx)
+    const vo = { bold: cl.bold, size: sz, align: cl.align }
+    if (cl.kind === 'text') return para(value, vo)
+    const label = cl.labelAt !== 'none' && cl.label ? cl.label : ''
+    if (!label) return para(value, vo)
+    if (cl.labelAt === 'above') return [...para(label, { bold: true, size: sz, align: cl.align }), ...para(value, vo)]
+    const lines = String(value || '').split('\n')
+    return [new Paragraph({ spacing, alignment: ALIGN[cl.align] || AlignmentType.LEFT, children: [run(label + ' ', { bold: true, size: sz }), ...lines.flatMap((t, i) => (i ? [new TextRun({ break: 1 }), run(t, vo)] : [run(t, vo)]))] })]
+  }
+  const gridTable = (sec, ctx) => {
+    const { edges, spans } = gridColumns(sec.rows)
+    const ws = widths(edges.slice(1).map((e, i) => e - edges[i]))
+    const rows = []
+    if (sec.title) rows.push(headRow([[sec.title, ws.length]]))
+    sec.rows.forEach((r, ri) => rows.push(new TableRow({ children: r.cells.map((cl, ci) => cell(gridCell(cl, ctx), { span: spans[ri][ci][1] > 1 ? spans[ri][ci][1] : undefined })) })))
+    return table(rows, ws)
+  }
+  const menuTable = (sec, data) => {
+    const ws = widths(sec.cols.map(c => c.w))
+    const head = headRow(sec.cols.map(c => [c.label]))
+    const timed = sec.cols.some(c => c.key === 'time')
+    const rows = [head]
+    if (sec.which === 'food') {
+      for (const b of data.blocks) {
+        const lines = b.lines.filter(l => l.name || l.desc || l.price || l.qty)
+        if (!lines.length && !b.time && !b.place) continue
+        const ls = lines.length ? lines : [{ kind: 'item', name: '' }]
+        ls.forEach((l, i) => {
+          const tc = timed ? cell(i === 0 ? [...para(b.time, { center: true }), ...(b.place ? para(b.place, { center: true, italic: true }) : [])] : [], { merge: ls.length > 1 ? (i === 0 ? VerticalMergeType.RESTART : VerticalMergeType.CONTINUE) : undefined }) : null
+          rows.push(new TableRow({ children: lineCells(l, tc) }))
+        })
+      }
+      if (rows.length === 1) rows.push(new TableRow({ children: lineCells({ kind: 'item', name: '' }, timed ? cell([]) : null) }))
+    } else {
+      const bev = data.bev.filter(l => l.name || l.desc || l.price || l.qty)
+      ;(bev.length ? bev : [{ kind: 'item', name: '' }]).forEach(l => rows.push(new TableRow({ children: lineCells(l, timed ? cell([]) : null) })))
+    }
+    return table(rows, ws)
+  }
+  const chargesTable = (sec, data) => {
+    const c = charges(data, st)
+    const v = (r, k) => (r.lo[k] || r.hi[k] ? showRange(r.lo[k], r.hi[k], st.estimate) : '')
+    const sm = { size: tiny, center: true }
+    const out = [table([
+      new TableRow({ children: [cell(para(sec?.title ?? 'Charges', { bold: true, size: tiny }), { head: true, span: 2 }), ...[`House/Service (${Math.round(st.house * 100)}%)`, 'Subtotal', 'Tax Rate', 'Tax', 'Total'].map(l => cell(para(l, { bold: true, size: tiny, center: true }), { head: true }))] }),
+      ...c.rows.map(r => new TableRow({ children: [
+        cell(para(r.label, { bold: true, size: tiny })), cell(para(v(r, 'base'), sm)), cell(para(r.houseRate ? v(r, 'house') : '', sm)),
+        cell(para(v(r, 'sub'), sm)), cell(para(`${(r.rate * 100).toFixed(2)}%`, sm)), cell(para(r.lo.tax || r.hi.tax ? v(r, 'tax') : '', sm)), cell(para(v(r, 'total'), sm)),
+      ] })),
+      new TableRow({ children: [cell(para(sec?.grand ?? 'Grand Total', { bold: true, size: tiny })), cell([]), cell([]), cell([]), cell(para(data.exempt ? 'Exempt' : '', sm)), cell([]), cell(para(c.grand[1] ? showRange(c.grand[0], c.grand[1], st.estimate) : '', { ...sm, bold: true }))] }),
+    ], widths(CHARGE_W))]
+    if (c.ranged) out.push(...para('Estimate', { bold: true, color: 'C00000', right: true }))
+    return out
   }
 
   const sheetChildren = ({ head, day, data, roomNames, invoice }) => {
     const out = []
-    if (invoice) out.push(...para('INVOICE', { bold: true, center: true, size: 36 }), gap())
+    const ctx = { head, data, day, roomNames: roomNames || '' }
+    if (invoice) out.push(...para('INVOICE', { bold: true, center: true, size: size + 8 }), gap())
     if (data.kind === 'stay') {
       // Guest room stay invoice: guest, stay dates, sponsor, then the charges.
+      const lab = (l, v, o) => [new Paragraph({ spacing, children: [run(l + ' ', { bold: true }), run(v || '', o)] })]
       out.push(table([
-        new TableRow({ children: [cell(labeled('Guest:', head.title, { bold: true }), { span: 2 }), cell(labeled('Stay:', data.timing))] }),
-        new TableRow({ children: [cell(labeled('Member Sponsor:', head.sponsor), { span: 2 }), cell(labeled('Email:', head.email))] }),
-      ], W.head), gap())
-    } else {
-      out.push(table([
-        new TableRow({ children: [cell(labeled('Event:', head.title, { bold: true })), cell(labeled('Date:', day ? ordinal(day) : '')), cell(labeled('Timing:', data.timing))] }),
-        new TableRow({ children: [cell(labeled('Location:', data.location || roomNames), { span: 2 }), cell(labeled('Guest Count:', data.guests || head.guest_count, { bold: true }))] }),
-        new TableRow({ children: [cell(labeled('Contact:', head.contact), { span: 2 }), cell(labeled('Member Sponsor:', head.sponsor))] }),
-        new TableRow({ children: [cell(labeled('Phone:', head.phone), { span: 2 }), cell(labeled('Email:', head.email))] }),
-      ], W.head), gap())
-
-      const foodRows = [headRow([['TIME', 13], ['FOOD MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]])]
-      for (const b of data.blocks) {
-        const lines = b.lines.filter(l => l.name || l.desc || l.price || l.qty)
-        if (!lines.length && !b.time && !b.place) continue
-        const rows = lines.length ? lines : [{ kind: 'item', name: '' }]
-        rows.forEach((l, i) => {
-          const tc = cell(i === 0 ? [...para(b.time, { center: true }), ...(b.place ? para(b.place, { center: true, italic: true }) : [])] : [], { merge: rows.length > 1 ? (i === 0 ? VerticalMergeType.RESTART : VerticalMergeType.CONTINUE) : undefined })
-          foodRows.push(new TableRow({ children: lineCells(l, tc) }))
-        })
-      }
-      out.push(table(foodRows, W.food), gap())
-
-      const bev = data.bev.filter(l => l.name || l.desc || l.price || l.qty)
-      out.push(table([headRow([['BEVERAGE MENU'], ['PRICE', 10], ['QTY', 8], ['TOTAL', 12]]), ...(bev.length ? bev : [{ kind: 'item', name: '' }]).map(l => new TableRow({ children: lineCells(l) }))], W.bev), gap())
-
-      out.push(table([
-        headRow([['SETUP NOTES']]),
-        new TableRow({ children: [cell(para(data.setup, { bold: true, center: true }))] }),
-        new TableRow({ children: [cell(labeled('Menu to Read:', data.menuToRead))] }),
-      ], W.box), gap())
+        new TableRow({ children: [cell(lab('Guest:', head.title, { bold: true })), cell(lab('Stay:', data.timing))] }),
+        new TableRow({ children: [cell(lab('Member Sponsor:', head.sponsor)), cell(lab('Email:', head.email))] }),
+      ], widths([50, 50])), gap())
+      out.push(...chargesTable(L.sections.find(s => s.type === 'charges'), data))
+      return out
     }
-
-    const c = charges(data, st)
-    const v = (r, k) => (r.lo[k] || r.hi[k] ? showRange(r.lo[k], r.hi[k], st.estimate) : '')
-    const small = { size: 22, center: true }
-    out.push(table([
-      new TableRow({ children: [cell(para('Charges', { bold: true, size: 22 }), { head: true, span: 2 }), ...[`House/Service (${Math.round(st.house * 100)}%)`, 'Subtotal', 'Tax Rate', 'Tax', 'Total'].map(l => cell(para(l, { bold: true, size: 22, center: true }), { head: true }))] }),
-      ...c.rows.map(r => new TableRow({ children: [
-        cell(para(r.label, { bold: true, size: 22 })), cell(para(v(r, 'base'), small)), cell(para(r.houseRate ? v(r, 'house') : '', small)),
-        cell(para(v(r, 'sub'), small)), cell(para(`${(r.rate * 100).toFixed(2)}%`, small)), cell(para(r.lo.tax || r.hi.tax ? v(r, 'tax') : '', small)), cell(para(v(r, 'total'), small)),
-      ] })),
-      new TableRow({ children: [cell(para('Grand Total', { bold: true, size: 22 })), cell([]), cell([]), cell([]), cell(para(data.exempt ? 'Exempt' : '', small)), cell([]), cell(para(c.grand[1] ? showRange(c.grand[0], c.grand[1], st.estimate) : '', { ...small, bold: true }))] }),
-    ], W.charges))
-    if (c.ranged) out.push(...para('Estimate', { bold: true, color: 'C00000', right: true }))
+    L.sections.forEach((sec, i) => {
+      if (sec.type === 'grid') out.push(gridTable(sec, ctx))
+      else if (sec.type === 'menu') out.push(menuTable(sec, data))
+      else if (sec.type === 'charges') out.push(...chargesTable(sec, data))
+      if (i < L.sections.length - 1) out.push(gap())
+    })
     return out
   }
 
@@ -106,14 +136,15 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
     const tnr = (text, o = {}) => new TextRun({ text: String(text ?? ''), font: 'Times New Roman', size: o.size || 24, bold: o.bold !== false, italics: o.italic, color: o.color, highlight: o.hl ? (HighlightColor?.YELLOW || 'yellow') : undefined })
     const lines = (text, o) => String(text ?? '').split('\n').map(t => new Paragraph({ children: [tnr(t, o)] }))
     const c = (children, w) => new TableCell({ children: children.length ? children : [new Paragraph('')], width: { size: w, type: WidthType.DXA } })
+    const hw = widths([22, 78])
     const rows = []
     for (const d of days) {
-      rows.push(new TableRow({ children: [c(lines(dayName(d.day), { color: NAVY }), 2060), c(lines(monthDay(d.day), { color: NAVY }), 7300)] }))
+      rows.push(new TableRow({ children: [c(lines(dayName(d.day), { color: NAVY }), hw[0]), c(lines(monthDay(d.day), { color: NAVY }), hw[1])] }))
       const ls = d.lines.filter(l => !l.hidden)
-      for (const l of ls) rows.push(new TableRow({ children: [c(lines(l.time, { color: GREEN }), 2060), c(lines(l.text, { color: GREEN, hl: l.hl }), 7300)] }))
-      if (!ls.length) rows.push(new TableRow({ children: [c([], 2060), c([], 7300)] }))
+      for (const l of ls) rows.push(new TableRow({ children: [c(lines(l.time, { color: GREEN }), hw[0]), c(lines(l.text, { color: GREEN, hl: l.hl }), hw[1])] }))
+      if (!ls.length) rows.push(new TableRow({ children: [c([], hw[0]), c([], hw[1])] }))
     }
-    const out = [new Paragraph({ children: [tnr(weekTitle(mon), { size: 22 })] }), gap(), table(rows, [2060, 7300])]
+    const out = [new Paragraph({ children: [tnr(weekTitle(mon), { size: 22 })] }), gap(), table(rows, hw)]
     if (dist?.length) out.push(gap(), new Paragraph({ children: [tnr(`Distribution: ${dist.join(', ')}`, { italic: true })] }))
     return out
   }
@@ -127,7 +158,7 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
   const doc = new Document({
     creator: 'Applebrook Clubhouse', title,
     styles: { default: { document: { run: { font, size } } } },
-    sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } }, children }],
+    sections: [{ properties: { page: { size: { width: tw(Math.min(pg.w, pg.h)), height: tw(Math.max(pg.w, pg.h)), orientation: L.page.orient === 'landscape' ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT }, margin: { top: tw(m.t), bottom: tw(m.b), left: tw(m.l), right: tw(m.r) } } }, children }],
   })
   return Packer.toBlob(doc)
 }

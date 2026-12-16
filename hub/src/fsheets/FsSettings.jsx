@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveSettings, listPlaces, addPlace, removePlace } from '../lib/club.js'
 import { Field, ExitApp } from '../ui.jsx'
-import { FONTS, num, money } from './model.js'
+import { num, money } from './model.js'
 import { useFsSettings, setFsSettings } from './settings.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
@@ -83,8 +83,11 @@ export function FsSettings({ go }) {
           </div>
           <div className="two">
             <Field label="Estimates"><select className="in" value={f.estimate} onChange={e => set('estimate', e.target.value)}><option value="range">Low to high</option><option value="mid">Midpoint</option></select></Field>
-            <Field label="Sheet font"><select className="in" value={f.font} onChange={e => set('font', e.target.value)}>{Object.keys(FONTS).map(k => <option key={k}>{k}</option>)}</select></Field>
           </div>
+        </section>
+        <section className="setsec">
+          <h2>Sheet layout</h2>
+          <button className="btn big" onClick={async () => { await push().catch(() => {}); go('/function-sheets/settings/layout') }}>Open designer</button>
         </section>
         <section className="setsec">
           <h2>Additional charges</h2>

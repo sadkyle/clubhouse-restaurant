@@ -256,3 +256,27 @@ export async function sheetsInRange(from, to) {
   for (const r of rows) (sheets[r.event_id] ||= {})[r.day] = r.data
   return { events, sheets }
 }
+
+// What a function sheet has attached: the calendar event, its floor plan and invoices for that day.
+// [{ key: 'event' | 'floor' | invoice id, label }]
+export async function sheetLinks(ev, day) {
+  const out = []
+  const [others, floor, invs] = await Promise.all([
+    must(fs.from('sheets').select('day').eq('event_id', ev.id).neq('day', day)),
+    ev.floor_id ? must(fp.from('layouts').select('name,data').eq('id', ev.floor_id)).then(r => r[0] || null) : null,
+    must(fs.from('invoices').select('id,status,sent_at,day').eq('event_id', ev.id).or(`day.eq.${day},day.is.null`)),
+  ])
+  if (!ev.draft) out.push({ key: 'event', label: others.length ? `Calendar event and its other ${others.length === 1 ? 'day sheet' : `${others.length} day sheets`}` : 'Calendar event' })
+  if (floor) out.push({ key: 'floor', label: `Floor plan: ${floor.data?.event?.name || String(floor.name || '').split('/').pop() || 'untitled'}` })
+  for (const i of invs) out.push({ key: i.id, label: `Invoice (${i.sent_at || i.status !== 'draft' ? 'sent' : 'draft'})`, invoice: true })
+  return out
+}
+// Delete a sheet and the picked attachments (managers only; published work is archived, not lost).
+export async function deleteSheet(eventId, day, picked) {
+  const { data, error } = await fs.rpc('delete_sheet', {
+    p_event: eventId, p_day: day, p_event_too: picked.includes('event'), p_floor: picked.includes('floor'),
+    p_invoices: picked.filter(k => k !== 'event' && k !== 'floor'),
+  })
+  if (error) throw new Error(error.message)
+  return data
+}
