@@ -235,3 +235,14 @@ export function DotMenu({ items, label = 'Menu' }) {
     </div>
   )
 }
+
+// A short message at the bottom of the screen that fades on its own. kind 'err' stays a little longer.
+export function Toast({ msg, kind, onDone }) {
+  useEffect(() => {
+    if (!msg) return
+    const t = setTimeout(onDone, kind === 'err' ? 4000 : 1800)
+    return () => clearTimeout(t)
+  }, [msg, kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!msg) return null
+  return createPortal(<div className={'toast' + (kind === 'err' ? ' err' : '')} role="status">{msg}</div>, document.body)
+}

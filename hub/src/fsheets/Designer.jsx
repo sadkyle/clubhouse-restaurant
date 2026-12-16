@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveSettings, sheetsInRange, diningRooms } from '../lib/club.js'
-import { Sheet, Switch, ExitApp } from '../ui.jsx'
+import { Sheet, Switch, ExitApp, Toast } from '../ui.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { today, addDays, fmtDate } from '../lib/time.js'
 import { normalize, blankSheet, uid, FONTS } from './model.js'
 import { useFsSettings, setFsSettings } from './settings.js'
-import { Paper } from './Paper.jsx'
+import { Paper, ZoomControl } from './Paper.jsx'
 import {
   defaultLayout, normalizeLayout, PAGES, SPACING, FIELDS, findCell, editCell, editSection, removeCell, moveCell, addBeside,
   setEdge, moveSection, newRow, newBox, snapEdge, sectionEdges, copyLayout,
@@ -32,6 +32,7 @@ export function Designer({ go }) {
   const [dragSec, setDragSec] = useState(null)
   const [modal, setModal] = useState(null) // 'page' | 'style' | 'more' | 'saveas' | 'copy' | 'rename' | 'reset' | 'remove'
   const [state, setState] = useState('')
+  const [toast, setToast] = useState(null) // { msg, kind }
   const [, setTick] = useState(0)
   const [previews, setPreviews] = useState([])
   const [pv, setPv] = useState('')
@@ -84,6 +85,13 @@ export function Designer({ go }) {
     timer.current = setTimeout(() => { push().catch(() => {}) }, 700)
   }
 
+  // Save now: writes everything (pending or not) and says so.
+  const saveNow = async () => {
+    const { tpls: list, inUse: use } = live.current
+    if (!list) return
+    pending.current = { ...strip(st), templates: list, template: use }
+    try { await push(); setToast({ msg: 'Saved' }) } catch (e) { setToast({ msg: e.message || 'Could not save.', kind: 'err' }) }
+  }
   const tpl = tpls?.find(t => t.id === cur)
   const layout = useMemo(() => (tpl ? normalizeLayout(tpl.layout, st.font) : null), [tpl, st.font])
   live.current = { layout, tpls, cur, inUse }
@@ -113,7 +121,7 @@ export function Designer({ go }) {
     const typing = e.target.closest('input, textarea, select, [contenteditable]')
     if ((e.ctrlKey || e.metaKey) && !typing) {
       const k = e.key.toLowerCase()
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() } else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo() }
+      if (k === 's') { e.preventDefault(); saveNow() } else if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() } else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo() }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && sel?.cell) { e.preventDefault(); change(removeCell(layout, sel.cell)); setSel(null) }
     else if (e.key === 'Escape' && !typing) setSel(null)
   }
@@ -184,8 +192,11 @@ export function Designer({ go }) {
         {state && <span className="savest">{state}</span>}
         <button className="hbtn icon" aria-label="Undo" disabled={!hist.current.past.length} onClick={undo}>↶</button>
         <button className="hbtn icon" aria-label="Redo" disabled={!hist.current.future.length} onClick={redo}>↷</button>
+        <button className="hbtn" onClick={saveNow}>Save</button>
         <button className="hbtn" onClick={() => setModal('more')}>More</button>
       </header>
+      <ZoomControl />
+      <Toast msg={toast?.msg} kind={toast?.kind} onDone={() => setToast(null)} />
       <div className="ftools dtools">
         <select className="in tsel" value={pv} aria-label="Preview" onChange={e => setPv(e.target.value)}>
           {!previews.length && <option value="">Blank sheet</option>}

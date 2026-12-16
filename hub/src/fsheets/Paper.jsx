@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { searchMembers, memberName, memberPhone } from '../lib/club.js'
-import { Sheet } from '../ui.jsx'
+import { Sheet, useLocal } from '../ui.jsx'
 import { newLine, newBlock, lineRange, charges, showRange, uid, num, FONTS } from './model.js'
 import { activeLayout, sheetLayout, gridColumns, pageSize, px, SPACING, FIELDS } from './layout.js'
 
@@ -49,6 +49,22 @@ export function paperStyle(layout) {
 export function PrintPage({ layout }) {
   const p = pageSize(layout), m = layout.page.margins
   return <style>{`@media print { @page { size: ${p.w}in ${p.h}in; margin: ${m.t}in ${m.r}in ${m.b}in ${m.l}in; } }`}</style>
+}
+
+// Sheet zoom, bottom right: screen only, remembered on this device. Tapping the percent goes back to 80%.
+const ZOOM_DEFAULT = 0.8
+export function ZoomControl() {
+  const [z, setZ] = useLocal('fs.zoom', ZOOM_DEFAULT)
+  const at = Math.min(2, Math.max(0.5, Number(z) || ZOOM_DEFAULT))
+  useEffect(() => { document.documentElement.style.setProperty('--sz', String(at)) }, [at])
+  const step = d => setZ(Math.round(Math.min(2, Math.max(0.5, at + d)) * 10) / 10)
+  return (
+    <div className="fzoom" role="group" aria-label="Zoom">
+      <button type="button" aria-label="Zoom out" disabled={at <= 0.5} onClick={() => step(-0.1)}>−</button>
+      <button type="button" className="pct" aria-label="Reset zoom" onClick={() => setZ(ZOOM_DEFAULT)}>{Math.round(at * 100)}%</button>
+      <button type="button" aria-label="Zoom in" disabled={at >= 2} onClick={() => step(0.1)}>+</button>
+    </div>
+  )
 }
 
 // Member Sponsor: type to search the member list; picking a member asks whether to fill in their email and phone.

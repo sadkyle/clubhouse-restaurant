@@ -4,7 +4,7 @@ import { sheetsInRange, diningRooms, getWeek, daysOf } from '../lib/club.js'
 import { canUse } from '../lib/access.js'
 import { today, addDays } from '../lib/time.js'
 import { Switch, Stepper, ExitApp } from '../ui.jsx'
-import { Paper } from './Paper.jsx'
+import { Paper, ZoomControl } from './Paper.jsx'
 import { normalize } from './model.js'
 import { useFsSettings } from './settings.js'
 import { buildDocx, download, fileName } from './docx.js'
@@ -97,6 +97,7 @@ export function Packet({ acc, go }) {
         {canRes && withRes && <div className="swrow"><span>Parties of</span><Stepper value={cut} min={2} max={60} onChange={setCut} /><span>and up</span></div>}
       </div>
       {err && <div className="formerr" style={{ margin: '0 16px' }}>{err}</div>}
+      <ZoomControl />
       <div className="paperwrap packet">
         {loaded && <HurricanePage mon={mon} days={days} dist={dist} print />}
         {papers.map(p => <Paper key={p.key} ro st={st} day={p.day} data={p.data} head={p.ev} roomNames={roomsOf(p.ev)} />)}

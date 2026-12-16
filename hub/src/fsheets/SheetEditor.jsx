@@ -7,7 +7,7 @@ import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { Sheet, Switch, ExitApp, SaveAsk } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, money, charges, uid, num, barLine, insertLines, toggleHead, FONTS } from './model.js'
-import { Paper, focusRow, lineOf } from './Paper.jsx'
+import { Paper, focusRow, lineOf, ZoomControl } from './Paper.jsx'
 import { activeLayout, SIZES } from './layout.js'
 import { useFsSettings, usePlaces } from './settings.js'
 import { mondayOf, timesIn } from './hurricane.js'
@@ -282,6 +282,7 @@ export function SheetEditor({ acc, go, eventId }) {
           setData(x => toggleHead(x, cur.which, cur.id))
           focusRow(cur.id, was?.kind === 'head' ? 'name' : 'time')
         }} />}
+      <ZoomControl />
       <div className={'paperwrap' + (menus && !ro ? ' withmenus' : '')}>
         <Paper ro={ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
           onOpenCharge={c => setModal({ charge: c })} onAddCharge={() => setModal('add')} />

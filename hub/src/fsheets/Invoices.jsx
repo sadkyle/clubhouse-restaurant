@@ -4,7 +4,7 @@ import { listInvoices, getInvoice, createInvoice, saveInvoice, deleteInvoice, pu
 import { fmtDate, today } from '../lib/time.js'
 import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { Frame, ChargeSheet } from './SheetEditor.jsx'
-import { Paper } from './Paper.jsx'
+import { Paper, ZoomControl } from './Paper.jsx'
 import { normalize, blankSheet, charges, DEFAULT_SETTINGS } from './model.js'
 import { useFsSettings } from './settings.js'
 import { buildDocx, download, fileName } from './docx.js'
@@ -122,6 +122,7 @@ export function InvoiceEditor({ go, id, back: backTo = '/function-sheets/invoice
         <button className="hbtn" disabled={noSend} onClick={() => setModal('send')}>Send</button>
         <button className="hbtn" onClick={() => setModal('more')}>More</button>
       </header>
+      <ZoomControl />
       <div className="paperwrap">
         <Paper invoice st={st} day={inv.day} data={inv.data} head={inv.head} onHead={(k, v) => save({ head: { ...inv.head, [k]: v } })}
           setData={setData} onOpenCharge={c => setModal({ charge: c })} />

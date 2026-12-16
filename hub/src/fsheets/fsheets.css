@@ -345,9 +345,12 @@ input.cell:focus, textarea.cell:focus { background: #FFF6E3; box-shadow: inset 0
 /* Editor: this sheet's font and size; the sheet shows at about the old on-screen size (print and Word stay true size) */
 .ftools .tsel { border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 4px 6px; font: 500 13px var(--sans); color: var(--ink); max-width: 160px; }
 .ftools .tsel.tsize { width: 64px; }
-@media screen and (min-width: 901px) {
-  .paper:not(.design):not(.hur) { zoom: .8; }
-}
-@media screen and (min-width: 901px) {
-  .ftools:not(.dtools) { width: 6.8in; }
-}
+
+/* Sheet zoom (screen only; print and Word stay true size) */
+@media screen { .paper:not(.hur) { zoom: var(--sz, .8); } .ftools { width: max(5.5in, calc(8.5in * var(--sz, .8))); } }
+.fzoom { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; background: var(--parch); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--sh-2); padding: 2px; font-family: var(--sans); }
+.fzoom button { width: 36px; height: 36px; border: 0; background: none; border-radius: 999px; font: 500 20px/1 var(--sans); color: var(--ink); }
+.fzoom button:hover:not(:disabled) { background: #fff; color: var(--rust); }
+.fzoom button:disabled { opacity: .35; }
+.fzoom .pct { width: auto; min-width: 54px; font: 600 13px var(--sans); }
+@media print { .fzoom, .toast { display: none !important; } }
