@@ -6,8 +6,9 @@ import { canEdit } from '../lib/access.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { Sheet, Switch, ExitApp, SaveAsk } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
-import { normalize, blankSheet, newLine, money, charges, uid, num, barLine, insertLines, toggleHead } from './model.js'
+import { normalize, blankSheet, newLine, money, charges, uid, num, barLine, insertLines, toggleHead, FONTS } from './model.js'
 import { Paper, focusRow, lineOf } from './Paper.jsx'
+import { activeLayout, SIZES } from './layout.js'
 import { useFsSettings, usePlaces } from './settings.js'
 import { mondayOf, timesIn } from './hurricane.js'
 import { emailPacket } from './send.js'
@@ -275,7 +276,7 @@ export function SheetEditor({ acc, go, eventId }) {
         </nav>
       )}
       <datalist id="fsplaces">{places.map(p => <option key={p} value={p} />)}</datalist>
-      {!ro && <Toolbar shift={menus} cur={cur} isHead={!!cur && lineOf(data, cur)?.kind === 'head'} menus={menus} onMenus={() => setMenus(!menus)}
+      {!ro && <Toolbar shift={menus} cur={cur} tpl={activeLayout(st)} style={data.style} onStyle={v => setData(x => { const { style, ...rest } = x; return v ? { ...rest, style: v } : rest })} isHead={!!cur && lineOf(data, cur)?.kind === 'head'} menus={menus} onMenus={() => setMenus(!menus)}
         onHeading={() => {
           const was = lineOf(data, cur)
           setData(x => toggleHead(x, cur.which, cur.id))
@@ -398,10 +399,19 @@ export function Frame({ go, onBack, title, right, children }) {
 }
 
 // Editing toolbar over the sheet: Heading flips the current row; Menus opens the package dishes on the side.
-function Toolbar({ cur, isHead, onHeading, menus, onMenus, shift }) {
+// Font and Size here change this sheet only; picking the template's own value puts the sheet back on the template.
+function Toolbar({ cur, isHead, onHeading, menus, onMenus, shift, tpl, style, onStyle }) {
+  const font = style?.font || tpl.font, size = style?.size || tpl.size
+  const pick = (k, v) => {
+    const next = { ...(style || {}), [k]: v }
+    if (next[k] === tpl[k]) delete next[k]
+    onStyle(Object.keys(next).length ? next : null)
+  }
   return (
     <div className={'ftools' + (shift ? ' shift' : '')}>
       <button className={'tbtn' + (isHead ? ' on' : '')} aria-pressed={isHead} disabled={!cur} onMouseDown={e => e.preventDefault()} onClick={onHeading}>Heading</button>
+      <select className="tsel" value={font} aria-label="Font" onChange={e => pick('font', e.target.value)}>{Object.keys(FONTS).map(k => <option key={k}>{k}</option>)}</select>
+      <select className="tsel tsize" value={size} aria-label="Size" onChange={e => pick('size', Number(e.target.value))}>{[...new Set([...SIZES, tpl.size])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}</select>
       <span className="grow" />
       <button className={'tbtn' + (menus ? ' on' : '')} aria-pressed={menus} onClick={onMenus}>Menus</button>
     </div>

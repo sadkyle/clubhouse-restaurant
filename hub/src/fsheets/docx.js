@@ -2,7 +2,7 @@
 // Loaded on demand so the docx library only downloads when someone exports.
 import { lineRange, charges, showRange } from './model.js'
 import { weekTitle, dayName, monthDay } from './hurricane.js'
-import { activeLayout, gridColumns, pageSize, SPACING } from './layout.js'
+import { activeLayout, sheetLayout, gridColumns, pageSize, SPACING } from './layout.js'
 import { cellValue, CHARGE_W } from './Paper.jsx'
 
 const FONT_NAME = { Garamond: 'Garamond', 'Times New Roman': 'Times New Roman', Georgia: 'Georgia', Calibri: 'Calibri' }
@@ -11,8 +11,11 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
   const D = await import('docx')
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, VerticalMergeType, PageBreak, TableLayoutType, HighlightColor, PageOrientation } = D
   const L = activeLayout(st)
-  const font = FONT_NAME[L.font] || 'Garamond'
-  const size = Math.round(L.size * 2), small = Math.round((L.size - 2) * 2), tiny = Math.round((L.size - 3) * 2)
+  // Font and sizes follow the sheet being written (a sheet can override the template).
+  let font, size, small, tiny
+  const useStyle = data => { const s = sheetLayout(L, data); font = FONT_NAME[s.font] || 'Garamond'; size = Math.round(s.size * 2); small = Math.round((s.size - 2) * 2); tiny = Math.round((s.size - 3) * 2) }
+  useStyle(null)
+  const docFont = font, docSize = size
   const sp = SPACING[L.spacing] || SPACING.normal
   const GRAY = String(L.shade || '#B3B3B3').replace('#', '').toUpperCase()
   const pg = pageSize(L), m = L.page.margins
@@ -107,6 +110,7 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
   }
 
   const sheetChildren = ({ head, day, data, roomNames, invoice }) => {
+    useStyle(data)
     const out = []
     const ctx = { head, data, day, roomNames: roomNames || '' }
     if (invoice) out.push(...para('INVOICE', { bold: true, center: true, size: size + 8 }), gap())
@@ -157,7 +161,7 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
   })
   const doc = new Document({
     creator: 'Applebrook Clubhouse', title,
-    styles: { default: { document: { run: { font, size } } } },
+    styles: { default: { document: { run: { font: docFont, size: docSize } } } },
     sections: [{ properties: { page: { size: { width: tw(Math.min(pg.w, pg.h)), height: tw(Math.max(pg.w, pg.h)), orientation: L.page.orient === 'landscape' ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT }, margin: { top: tw(m.t), bottom: tw(m.b), left: tw(m.l), right: tw(m.r) } } }, children }],
   })
   return Packer.toBlob(doc)

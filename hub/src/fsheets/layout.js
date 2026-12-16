@@ -73,6 +73,10 @@ export function normalizeLayout(l, font) {
 }
 
 // The template in use (or the built-in default).
+// One sheet's own font and size (data.style), over the template.
+export const sheetLayout = (layout, data) => (data?.style ? { ...layout, font: data.style.font || layout.font, size: data.style.size || layout.size } : layout)
+export const SIZES = [9, 10, 11, 12, 13, 14, 15, 16, 18, 20]
+
 export function activeLayout(st) {
   const t = (st.templates || []).find(z => z.id === st.template) || (st.templates || [])[0]
   return normalizeLayout(t?.layout, st.font || 'Garamond')

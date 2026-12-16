@@ -341,3 +341,13 @@ input.cell:focus, textarea.cell:focus { background: #FFF6E3; box-shadow: inset 0
 @media (max-width: 1100px) { .dzwrap { flex-direction: column-reverse; align-items: center; } .dinsp { position: static; width: 100%; max-width: 8.5in; max-height: none; } }
 @media (max-width: 560px) { .four { grid-template-columns: 1fr 1fr; } }
 .fcell .cell.datecell { width: 100%; min-width: 0; overflow: hidden; }
+
+/* Editor: this sheet's font and size; the sheet shows at about the old on-screen size (print and Word stay true size) */
+.ftools .tsel { border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 4px 6px; font: 500 13px var(--sans); color: var(--ink); max-width: 160px; }
+.ftools .tsel.tsize { width: 64px; }
+@media screen and (min-width: 901px) {
+  .paper:not(.design):not(.hur) { zoom: .8; }
+}
+@media screen and (min-width: 901px) {
+  .ftools:not(.dtools) { width: 6.8in; }
+}

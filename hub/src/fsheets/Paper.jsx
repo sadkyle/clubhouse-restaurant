@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { searchMembers, memberName, memberPhone } from '../lib/club.js'
 import { Sheet } from '../ui.jsx'
 import { newLine, newBlock, lineRange, charges, showRange, uid, num, FONTS } from './model.js'
-import { activeLayout, gridColumns, pageSize, px, SPACING, FIELDS } from './layout.js'
+import { activeLayout, sheetLayout, gridColumns, pageSize, px, SPACING, FIELDS } from './layout.js'
 
 export const ordinalDate = d => {
   const dt = new Date(d + 'T12:00:00')
@@ -92,7 +92,8 @@ function SponsorCell({ value, onPick, onText, style }) {
 // The sheet, laid out by the template. onHeadMany (sheet editor only) turns Member Sponsor into a member search;
 // onDate lets a single-day event change its date. design: the template designer's selection, drag and resize hooks.
 export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow, layout: given, design }) {
-  const layout = useMemo(() => given || activeLayout(st), [given, st])
+  const base = useMemo(() => given || activeLayout(st), [given, st])
+  const layout = useMemo(() => sheetLayout(base, data), [base, data])
   const ctx = { ro: ro || !!design, head, data, day, roomNames, onHead, onHeadMany, onDate, setData }
   return (
     <article className={'paper' + (ctx.ro ? ' ro' : '') + (invoice ? ' inv' : '') + (design ? ' design' : '')} style={paperStyle(layout)}>
