@@ -50,7 +50,11 @@ export function Library({ acc, go }) {
 const n = v => (v === '' || v == null ? null : num(v))
 const cleanPkg = p => ({
   ...p, name: p.name.trim(), price: n(p.price), addl: n(p.addl), extra_price: n(p.extra_price), min_guests: n(p.min_guests),
-  courses: p.courses.map(c => ({ ...c, items: c.items.filter(it => it.name.trim()).map(it => ({ ...it, supp: n(it.supp), price: n(it.price) })) })),
+  // One price per item: with a package price it's a supplement, without one it's the item's own price.
+  courses: p.courses.map(c => ({ ...c, items: c.items.filter(it => it.name.trim()).map(it => {
+    const v = n(it.supp) ?? n(it.price)
+    return n(p.price) != null ? { ...it, supp: v, price: null } : { ...it, supp: null, price: v }
+  }) })),
 })
 registerResolver('package', {
   save: e => { if (!e.data.name.trim()) throw new Error('The package needs a name.'); return savePackage(cleanPkg(e.data)) },
@@ -64,6 +68,7 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
   const [ask, setAsk] = useState(false)
   const set = (k, v) => setP(x => ({ ...x, [k]: v }))
   const setCourse = (ci, patch) => set('courses', p.courses.map((c, i) => (i === ci ? { ...c, ...patch } : c)))
+  const based = num(p.price) != null // package has a base price: item prices are supplements
   const setItem = (ci, ii, patch) => setCourse(ci, { items: p.courses[ci].items.map((it, i) => (i === ii ? { ...it, ...patch } : it)) })
   const [start] = useState(() => JSON.stringify(pkg))
   const dirty = can && JSON.stringify(p) !== start
@@ -128,13 +133,13 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
               </div>
             )}
             <div className="libitems">
-              <div className="libitem hd"><span>Item</span><span>Description</span><span>Supplement</span><span>Price pp</span><span /></div>
+              <div className="libitem hd"><span>Item</span><span>Description</span><span>{based ? 'Supplement' : 'Price pp'}</span><span /></div>
               {c.items.map((it, ii) => (
                 <div key={ii} className="libitem">
                   <input className="in" value={it.name} aria-label="Item" onChange={e => setItem(ci, ii, { name: e.target.value })} />
                   <input className="in" value={it.desc || ''} aria-label="Description" onChange={e => setItem(ci, ii, { desc: e.target.value })} />
-                  <input className="in" inputMode="decimal" value={it.supp ?? ''} aria-label="Supplement" onChange={e => setItem(ci, ii, { supp: e.target.value })} />
-                  <input className="in" inputMode="decimal" value={it.price ?? ''} aria-label="Price pp" onChange={e => setItem(ci, ii, { price: e.target.value })} />
+                  <input className="in" inputMode="decimal" value={(based ? it.supp ?? it.price : it.price ?? it.supp) ?? ''} aria-label={based ? 'Supplement' : 'Price pp'}
+                    onChange={e => setItem(ci, ii, based ? { supp: e.target.value, price: null } : { price: e.target.value, supp: null })} />
                   <button className="mini del" aria-label="Remove item" onClick={() => setCourse(ci, { items: c.items.filter((_, i) => i !== ii) })}>×</button>
                 </div>
               ))}

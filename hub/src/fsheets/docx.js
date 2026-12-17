@@ -139,11 +139,11 @@ export async function buildDocx({ hurricane, sheets, st, title = 'Function Sheet
     const { mon, days, dist } = hurricane
     const tnr = (text, o = {}) => new TextRun({ text: String(text ?? ''), font: 'Times New Roman', size: o.size || 24, bold: o.bold !== false, italics: o.italic, color: o.color, highlight: o.hl ? (HighlightColor?.YELLOW || 'yellow') : undefined })
     const lines = (text, o) => String(text ?? '').split('\n').map(t => new Paragraph({ children: [tnr(t, o)] }))
-    const c = (children, w) => new TableCell({ children: children.length ? children : [new Paragraph('')], width: { size: w, type: WidthType.DXA } })
+    const c = (children, w, fill) => new TableCell({ children: children.length ? children : [new Paragraph('')], width: { size: w, type: WidthType.DXA }, shading: fill ? { type: ShadingType.CLEAR, color: 'auto', fill } : undefined })
     const hw = widths([22, 78])
     const rows = []
     for (const d of days) {
-      rows.push(new TableRow({ children: [c(lines(dayName(d.day), { color: NAVY }), hw[0]), c(lines(monthDay(d.day), { color: NAVY }), hw[1])] }))
+      rows.push(new TableRow({ children: [c(lines(dayName(d.day), { color: NAVY, size: 28 }), hw[0], 'D9D9D9'), c(lines(monthDay(d.day), { color: NAVY, size: 28 }), hw[1], 'D9D9D9')] }))
       const ls = d.lines.filter(l => !l.hidden)
       for (const l of ls) rows.push(new TableRow({ children: [c(lines(l.time, { color: GREEN }), hw[0]), c(lines(l.text, { color: GREEN, hl: l.hl }), hw[1])] }))
       if (!ls.length) rows.push(new TableRow({ children: [c([], hw[0]), c([], hw[1])] }))

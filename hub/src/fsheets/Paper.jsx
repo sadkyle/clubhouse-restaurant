@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { searchMembers, memberName, memberPhone } from '../lib/club.js'
 import { Sheet, useLocal } from '../ui.jsx'
 import { newLine, newBlock, lineRange, charges, showRange, uid, num, FONTS } from './model.js'
@@ -234,6 +235,48 @@ export function Cell({ value, onChange, ro, multi, center, bold, italic, ph, lis
 // Shift+Enter is a line break inside a box. Backspace on an empty line removes it. Tab on the last box of the last line adds a line.
 // A time on any row starts a new time block there (stored as blocks); clearing it joins the row to the block above.
 // While editing, a thin column between the time and the menu holds each line's drag handle and remove button; print drops it.
+// Drag to reorder: the grabbed row lifts and follows the pointer, the others slide aside to show where it lands,
+// and on release it settles into place. Rows taking part carry data-drag; onMove(from, to) gets indexes among them.
+export function startRowDrag(e, from, onMove) {
+  if (e.button !== 0) return
+  const body = e.currentTarget.closest('tbody')
+  const rows = [...body.querySelectorAll(':scope > tr[data-drag]')]
+  if (rows.length < 2 || !rows[from]) return
+  const rects = rows.map(r => r.getBoundingClientRect())
+  const me = rows[from], h = rects[from].height, y0 = e.clientY
+  const k = h / (me.offsetHeight || h) || 1 // sheet zoom: pointer and rects are on screen, transforms are inside the zoom
+  const ty = px => `translateY(${px / k}px)`
+  let moved = false, to = from
+  const minD = rects[0].top - rects[from].top, maxD = rects[rows.length - 1].bottom - rects[from].bottom
+  const move = ev => {
+    const dy = ev.clientY - y0
+    if (!moved && Math.abs(dy) < 4) return
+    if (!moved) { moved = true; body.classList.add('rowdrag'); me.classList.add('lifted'); document.body.classList.add('nosel') }
+    ev.preventDefault()
+    const d = Math.max(minD, Math.min(maxD, dy))
+    me.style.transform = ty(d)
+    const mid = rects[from].top + h / 2 + d
+    to = rows.reduce((n, r, j) => (j !== from && rects[j].top + rects[j].height / 2 <= mid ? n + 1 : n), 0)
+    rows.forEach((r, j) => {
+      if (j === from) return
+      const shift = j > from && j <= to ? -h : j < from && j >= to ? h : 0
+      r.style.transform = shift ? ty(shift) : ''
+    })
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+    if (!moved) return
+    const end = to > from ? rects[to].bottom - rects[from].bottom : to < from ? rects[to].top - rects[from].top : 0
+    me.classList.add('settle'); me.style.transform = ty(end)
+    setTimeout(() => {
+      rows.forEach(r => { r.style.transform = ''; r.classList.remove('lifted', 'settle') })
+      body.classList.remove('rowdrag'); document.body.classList.remove('nosel')
+      if (to !== from) flushSync(() => onMove(from, to))
+    }, 170)
+  }
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+}
+
 let wantFocus = null
 const takeFocus = () => {
   if (!wantFocus) return
@@ -246,9 +289,10 @@ const takeFocus = () => {
 export const focusRow = (id, f = 'name') => { wantFocus = { id, f }; takeFocus(); if (wantFocus) setTimeout(takeFocus, 0) }
 export const lineOf = (d, c) => c && (c.which === 'bev' ? d.bev : d.blocks.flatMap(b => b.lines)).find(l => l.id === c.id)
 const emptyLine = l => !l.name && !l.desc && !l.price && !l.hi && !l.qty
+// 30 -> 30.00, 1500 -> 1,500.00; anything that isn't a plain number stays as typed.
+export const fmtPrice = v => (/^\s*\$?\s*(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?\s*$/.test(v || '') && /\d/.test(v) ? num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v)
 
 function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId }) {
-  const [drag, setDrag] = useState(null) // { b, i }
   const ph = useRef(uid()) // the one line shown on an empty table
   if (blocks.some(b => b.lines.some(l => l.id === ph.current))) ph.current = uid()
   const clone = bs => bs.map(b => ({ ...b, lines: [...b.lines] }))
@@ -316,16 +360,16 @@ function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId
       else if (f === 'desc') { e.preventDefault(); focusRow(r.l.id, 'name') }
     } else if (e.key === 'Tab' && !e.shiftKey && f === 'qty' && rows[rows.length - 1] === r) { e.preventDefault(); addBelow(r) }
   }
-  const drop = (bi, li) => {
-    if (!drag) return
-    const d = drag
-    setDrag(null)
-    edit(next => {
-      const [moved] = next[d.b].lines.splice(d.i, 1)
-      next[bi].lines.splice(d.b === bi && d.i < li ? li - 1 : li, 0, moved)
-      return tidy(next)
-    })
-  }
+  // A moved line joins the time block of the line above where it lands (the top slot is the first block),
+  // so time labels stay with their lines.
+  const reorder = (from, to) => edit(bs => {
+    const flat = bs.flatMap((b, bi) => b.lines.map(l => ({ l, bi })))
+    const [m] = flat.splice(from, 1)
+    flat.splice(to, 0, { l: m.l, bi: to > 0 ? flat[to - 1].bi : flat[0]?.bi ?? m.bi })
+    bs.forEach(b => { b.lines = [] })
+    flat.forEach(x => bs[x.bi].lines.push(x.l))
+    return tidy(bs)
+  })
   useLayoutEffect(takeFocus)
   const report = e => { const el = e.target.closest('[data-row]'); if (el && onRow) onRow({ which, id: el.dataset.row }) }
   const grip = !ro // the editing column
@@ -349,8 +393,7 @@ function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId
           const lr = lineRange(l)
           const isHead = l.kind === 'head'
           return (
-            <tr key={l.id} data-row={l.id} className={'fline ' + l.kind + (r.first ? ' bstart' : '') + (r.ph ? ' ph' : '') + (emptyLine(l) && !r.ph ? ' blank' : '') + (drag && drag.b === r.bi && drag.i === r.li ? ' dragging' : '')}
-              onDragOver={e => { if (drag) e.preventDefault() }} onDrop={() => drop(r.bi, r.li)}>
+            <tr key={l.id} data-row={l.id} data-drag={r.ph ? undefined : ''} className={'fline ' + l.kind + (r.first ? ' bstart' : '') + (r.ph ? ' ph' : '') + (emptyLine(l) && !r.ph ? ' blank' : '')}>
               {cols.map(c => {
                 if (c.key === 'time') return (
                   <td key="time" className="ftime">
@@ -362,7 +405,7 @@ function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId
                   grip && (
                     <td key="g" className="fgrip">
                       {!r.ph && <span className="ltools">
-                        <span className="grip" draggable onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setDrag({ b: r.bi, i: r.li }) }} onDragEnd={() => setDrag(null)} aria-label="Drag">⋮⋮</span>
+                        <span className="grip" onPointerDown={e => { e.preventDefault(); startRowDrag(e, rows.filter(x => !x.ph).indexOf(r), reorder) }} aria-label="Drag">⋮⋮</span>
                         <button className="mini del" tabIndex={-1} aria-label="Remove line" onClick={() => del(r)}>×</button>
                       </span>}
                     </td>
@@ -380,8 +423,8 @@ function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId
                 ]
                 if (c.key === 'price') return (
                   <td key="price" className="fnum">
-                    <Cell ro={ro} value={l.price} data-f="price" aria-label="Price" onChange={v => setLine(r, { price: v })} onKeyDown={keys(r, 'price')} />
-                    {num(l.hi) != null && <span className="hito">to<Cell ro={ro} value={l.hi} data-f="hi" onChange={v => setLine(r, { hi: v })} onKeyDown={keys(r, 'hi')} /></span>}
+                    <Cell ro={ro} value={l.price} data-f="price" aria-label="Price" onChange={v => setLine(r, { price: v })} onBlur={e => { const f = fmtPrice(e.target.value); if (f !== e.target.value) setLine(r, { price: f }) }} onKeyDown={keys(r, 'price')} />
+                    {num(l.hi) != null && <span className="hito">to<Cell ro={ro} value={l.hi} data-f="hi" onChange={v => setLine(r, { hi: v })} onBlur={e => { const f = fmtPrice(e.target.value); if (f !== e.target.value) setLine(r, { hi: f }) }} onKeyDown={keys(r, 'hi')} /></span>}
                   </td>
                 )
                 if (c.key === 'qty') return <td key="qty" className="fnum"><Cell ro={ro} value={l.qty} data-f="qty" aria-label="Quantity" onChange={v => setLine(r, { qty: v })} onKeyDown={keys(r, 'qty')} /></td>
@@ -399,15 +442,13 @@ export const CHARGE_W = [15, 13, 17, 14, 13, 13, 15]
 // Clean charges table. Double-click a row for its options; rows drag into any order.
 function Charges({ data, st, sec, ro, onCharges, onOpen, onAdd }) {
   const c = useMemo(() => charges(data, st), [data, st])
-  const [drag, setDrag] = useState(null)
   const m = st.estimate
   const cell = (r, k) => (r.lo[k] || r.hi[k] ? showRange(r.lo[k], r.hi[k], m) : '')
-  const drop = i => {
-    if (drag == null || drag === i) return setDrag(null)
+  const reorder = (from, to) => {
     const next = [...data.charges]
-    const [moved] = next.splice(drag, 1)
-    next.splice(i, 0, moved)
-    setDrag(null); onCharges(next)
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    onCharges(next)
   }
   return (
     <>
@@ -416,8 +457,8 @@ function Charges({ data, st, sec, ro, onCharges, onOpen, onAdd }) {
         <thead><tr><th colSpan={2}>{sec?.title ?? 'Charges'}</th><th>House/Service ({Math.round(st.house * 100)}%)</th><th>Subtotal</th><th>Tax Rate</th><th>Tax</th><th>Total</th></tr></thead>
         <tbody>
           {c.rows.map((r, i) => (
-            <tr key={r.id} className={'crow' + (ro ? '' : ' ed') + (drag === i ? ' dragging' : '')} draggable={!ro}
-              onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={e => { if (drag != null) e.preventDefault() }} onDrop={() => drop(i)}
+            <tr key={r.id} className={'crow' + (ro ? '' : ' ed')} data-drag={ro ? undefined : ''}
+              onPointerDown={ro ? undefined : e => startRowDrag(e, i, reorder)}
               onDoubleClick={ro ? undefined : () => onOpen(data.charges[i])}>
               <td>{r.label}</td>
               <td>{cell(r, 'base')}</td>

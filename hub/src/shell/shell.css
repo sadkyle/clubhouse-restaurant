@@ -285,3 +285,12 @@ button.dcardhd { cursor: pointer; }
 .pickrow.on { border-color: var(--rust); box-shadow: inset 0 0 0 1px var(--rust); }
 .dline .dsub { color: var(--muted); font-size: 12.5px; }
 .hbtn:disabled { opacity: .45; cursor: default; }
+
+/* Hub top bar, sized for PC (Reservations keeps its own iPad-size bar) */
+.shell { --hdr: 48px; }
+.shell .shellbar { gap: 8px; padding: 0 12px; }
+.shell .shellbar .hbtn { font-size: 14px; padding: 5px 12px; }
+.shell .shellbar .hbtn.icon { padding: 5px 9px; }
+.shell .shellbar .barttl { font-size: 17px; }
+.shell .shellbar .hsel { font-size: 13px; padding: 4px 8px; }
+.shell .shellbar .calnav b { font-size: 15px; }
