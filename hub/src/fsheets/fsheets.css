@@ -454,3 +454,13 @@ body.fspc .fzoom button { width: 30px; height: 30px; font-size: 17px; }
 body.fspc .shellbar .dotlist { z-index: 60; }
 body.fspc .bpick.two-up { grid-template-columns: 1fr 1fr; }
 body.fspc .stepper span { font-size: 14px; min-width: 28px; }
+
+/* Modal titles centered across Function Sheets (the close X sits on the right) */
+body.fspc .sheethd:not(.bare) { position: relative; justify-content: center; }
+body.fspc .sheethd:not(.bare) h2 { text-align: center; padding: 0 28px; }
+body.fspc .sheethd:not(.bare) .x { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); margin: 0; }
+
+/* Wizard setup and contact: fields about half the modal wide; typed times */
+body.fspc .wzhalf > label, body.fspc .wzhalf > .swrow { width: 50%; min-width: 300px; }
+.wztime { width: 110px; text-align: center; }
+.wztime.bad { border-color: var(--red); box-shadow: 0 0 0 2px rgba(178, 34, 34, .15); }

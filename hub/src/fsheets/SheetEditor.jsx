@@ -43,6 +43,7 @@ export function SheetEditor({ acc, go, eventId }) {
   const [sheets, setSheets] = useState({})
   const [day, setDay] = useState(() => params().get('day') || '')
   const [state, setState] = useState('')  // '', 'saving', 'saved', 'unsaved', error text
+  const fromNew = useRef(!!params().get('build')) // wizard opened straight from + New event
   const [modal, setModal] = useState(() => (params().get('build') && editor ? 'build' : null)) // 'event' | 'build' | 'more' | 'unlock' | 'leave' | 'sent' | 'add' | 'del' | { delAsk } | { charge }
   const [published, setPublished] = useState(null) // the week's published_at, once known
   const [unlocked, setUnlocked] = useState(false)
@@ -243,6 +244,13 @@ export function SheetEditor({ acc, go, eventId }) {
   }
   const pickDay = d => { setDay(d); setUnlocked(false); window.history.replaceState(null, '', `?day=${d}`) }
   const close = () => { setModal(null); window.history.replaceState(null, '', `?day=${day}`) }
+  // Canceling a wizard started from + New event throws the draft event (and its blank sheet) away.
+  const discardNew = async () => {
+    Object.values(timers.current).forEach(clearTimeout)
+    pend.current.clear(); dropLeft(['fsheet-' + eventId])
+    await deleteEvent(ev.id).catch(() => {})
+    go(`/function-sheets?week=${mondayOf(day)}`)
+  }
   const back = () => (pend.current.size && !auto ? setModal('leave') : go('/function-sheets'))
   const save = async () => {
     try {
@@ -349,7 +357,8 @@ export function SheetEditor({ acc, go, eventId }) {
       {modal === 'delwait' && <Sheet title="Deleting…" onClose={close} />}
       {modal?.delAsk && <DeleteAsk items={modal.delAsk} onClose={close} onDelete={removeNow} />}
       {modal?.delErr && <Sheet title="Could not delete" onClose={close} footer={<button className="btn" onClick={close}>OK</button>}><div className="formerr">{modal.delErr}</div></Sheet>}
-      {modal === 'build' && <Builder ev={ev} data={data} st={st} rooms={rooms} onClose={close} onClubhouse={close} onDone={wizardDone} />}
+      {modal === 'build' && <Builder ev={ev} data={data} st={st} rooms={rooms} onClose={close} onClubhouse={close} onDone={wizardDone}
+        isNew={fromNew.current && !!ev.draft} onDiscard={discardNew} />}
       {modal === 'add' && <AddCharge st={st} onClose={close}
         onPick={p => {
           if (p && num(p.amount) != null) { setData(x => ({ ...x, charges: [...x.charges, { id: uid(), label: p.label, src: 'fixed', amount: String(p.amount), house: !!p.house, tax: p.tax || 0 }] })); close() }

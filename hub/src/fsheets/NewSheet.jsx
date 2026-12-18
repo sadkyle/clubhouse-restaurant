@@ -18,8 +18,8 @@ export function NewSheet({ go, mon, onClose }) {
     <Sheet title="New event" onClose={onClose}>
       {err && <div className="formerr">{err}</div>}
       <div className="bpick two-up">
-        <button className="bopt" disabled={busy} onClick={() => start(false)}><b>Blank sheet</b></button>
         <button className="bopt" disabled={busy} onClick={() => start(true)}><b>Event wizard</b></button>
+        <button className="bopt" disabled={busy} onClick={() => start(false)}><b>Blank sheet</b></button>
       </div>
     </Sheet>
   )

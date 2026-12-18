@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sheet, Stepper, Field, Switch } from '../ui.jsx'
-import { TimeField } from '../Wheel.jsx'
 import { listPackages, listEvents, searchMembers, memberName, memberPhone } from '../lib/club.js'
 import { res } from '../lib/supabase.js'
-import { fromMin, toMin } from '../lib/time.js'
+import { fromMin, toMin, fmtTime } from '../lib/time.js'
 import { DIET_DEFAULTS } from '../lib/rules.js'
 import { packageLines, barLine, newBlock, newLine, num, money, uid, isBlank } from './model.js'
 import { clock } from './hurricane.js'
@@ -38,7 +37,10 @@ const overlaps = (a, b) => {
 // setup (contact, sponsor, name, date, times) > contact details > rooms > package and add-ons > dishes >
 // dietary needs > beverages > additional needs, then the sheet opens in review.
 // onDone(sheetData, eventPatch); onClubhouse() leaves a blank sheet.
-export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse }) {
+// isNew: started from + New event, so Cancel asks first and onDiscard throws the draft away.
+export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse, isNew, onDiscard }) {
+  const [ask, setAsk] = useState(false)
+  const cancel = () => (isNew ? setAsk(true) : onClose())
   const [pkgs, setPkgs] = useState(null)
   const [err, setErr] = useState('')
   const [booked, setBooked] = useState([]) // other events that day
@@ -116,7 +118,7 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     }, roomNames)
   }
 
-  let title = 'Event Wizard', body = null, nextLabel = 'Next', foot = true
+  let title = 'Event Wizard', body = null, nextLabel = 'Next', foot = true, contactField = null
   // Nothing is locked: any step can be opened from the bar; blanks are flagged on the review screen.
   const k = step.k.startsWith('course') && !courses[Number(step.k.slice(6))] ? 'package' : step.k
   if (!pkgs) body = null
@@ -124,20 +126,27 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     foot = false
     body = (
       <div className="bpick two-up">
-        <button className="bopt" onClick={onClubhouse}><b>Clubhouse event</b></button>
         <button className="bopt" onClick={next}><b>Private event</b></button>
+        <button className="bopt" onClick={onClubhouse}><b>Clubhouse event</b></button>
       </div>
     )
-  } else if (k === 'setup') {
+  } else if (k === 'setup' || k === 'contact') {
+    // The primary contact shows on both panels; it's one field.
+    contactField = (
+      <Field label={f.sponsored ? 'Primary contact (non-member)' : 'Primary contact'}>
+        {f.sponsored
+          ? <input className="in" value={f.contact} onChange={e => set({ contact: e.target.value })} autoFocus={k === 'setup'} />
+          : <MemberSearch label="Primary contact" value={f.contact} onText={v => set({ contact: v, contactId: null, contactMember: null, sponsor: v, sponsorId: null })}
+              onPick={m => set({ contact: memberName(m), contactId: m.id, contactMember: m, sponsor: memberName(m), sponsorId: m.id, phone: memberPhone(m) || '', email: m.email || '' })} />}
+      </Field>
+    )
+  }
+  if (!pkgs || k === 'kind') { /* set above */ }
+  else if (k === 'setup') {
     title = 'Private event'
     body = (
-      <div className="stack">
-        <Field label={f.sponsored ? 'Primary contact (non-member)' : 'Primary contact'}>
-          {f.sponsored
-            ? <input className="in" value={f.contact} onChange={e => set({ contact: e.target.value })} autoFocus />
-            : <MemberSearch label="Primary contact" value={f.contact} onText={v => set({ contact: v, contactId: null, contactMember: null, sponsor: v, sponsorId: null })}
-                onPick={m => set({ contact: memberName(m), contactId: m.id, contactMember: m, sponsor: memberName(m), sponsorId: m.id, phone: memberPhone(m) || '', email: m.email || '' })} />}
-        </Field>
+      <div className="stack wzhalf">
+        {contactField}
         <div className="swrow"><span>Sponsored event</span>
           <Switch on={f.sponsored} label="Sponsored event" onChange={v => set(v ? { sponsored: true, contactId: null, contactMember: null, sponsor: '', sponsorId: null, phone: '', email: '' } : { sponsored: false, contact: '', sponsor: '', sponsorId: null })} />
         </div>
@@ -149,20 +158,18 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
         <Field label="Event name"><input className="in" value={f.title} onChange={e => set({ title: e.target.value })} /></Field>
         {!multi && <Field label="Date"><input className="in" type="date" value={f.date} onChange={e => e.target.value && set({ date: e.target.value })} /></Field>}
         <div className="timepair">
-          <Field label="Start time"><TimeField label="Start time" value={f.start} fallback="18:00" onChange={v => set({ start: v, ...(f.endTouched ? {} : { end: plus3(v) }) })} /></Field>
-          <Field label="End time"><TimeField label="End time" value={f.end} fallback={plus3(f.start) || '21:00'} onChange={v => set({ end: v, endTouched: true })} /></Field>
+          <Field label="Start time"><TimeText label="Start time" value={f.start} onChange={v => set({ start: v, ...(f.endTouched ? {} : { end: plus3(v) }) })} /></Field>
+          <Field label="End time"><TimeText label="End time" value={f.end} after={f.start} onChange={v => set({ end: v, endTouched: true })} /></Field>
         </div>
       </div>
     )
   } else if (k === 'contact') {
     title = 'Contact'
     body = (
-      <div className="stack">
-        <p className="wzwho"><b>{f.contact}</b>{f.contactMember?.member_number ? <small>#{f.contactMember.member_number}</small> : null}</p>
-        <div className="two">
-          <Field label="Phone"><input className="in" type="tel" value={f.phone} onChange={e => set({ phone: e.target.value })} autoFocus={f.sponsored} /></Field>
-          <Field label="Email"><input className="in" type="email" value={f.email} onChange={e => set({ email: e.target.value })} /></Field>
-        </div>
+      <div className="stack wzhalf">
+        {contactField}
+        <Field label="Phone"><input className="in" type="tel" value={f.phone} onChange={e => set({ phone: e.target.value })} /></Field>
+        <Field label="Email"><input className="in" type="email" value={f.email} onChange={e => set({ email: e.target.value })} /></Field>
       </div>
     )
   } else if (k === 'rooms') {
@@ -298,10 +305,17 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
   const steps = order.slice(1)
   const pos = steps.indexOf(k)
   return (
-    <Sheet title={title} onClose={onClose} wide
+    <>
+    {ask && (
+      <Sheet title="Cancel event" onClose={() => setAsk(false)}
+        footer={<><button className="btn" onClick={() => setAsk(false)}>No</button><button className="btn primary" onClick={onDiscard}>Yes</button></>}>
+        <p>Are you sure you want to cancel this event?</p>
+      </Sheet>
+    )}
+    <Sheet title={title} onClose={cancel} wide
       footer={foot ? <>
         <button className="btn" style={{ marginRight: 'auto' }} onClick={back}>Back</button>
-        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn" onClick={cancel}>Cancel</button>
         <button className="btn primary" disabled={!pkgs} onClick={next}>{nextLabel}</button>
       </> : undefined}>
       {k !== 'kind' && pkgs && (
@@ -318,7 +332,36 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
       {err && <div className="formerr">{err}</div>}
       {body}
     </Sheet>
+    </>
   )
+}
+
+// Typed time: 6, 6pm, 630, 6:30 am, 18:30. Without am or pm, 7 to 11 read as morning, 12 and 1 to 6 as afternoon or evening;
+// an end time (after) takes whichever of am or pm comes first after the start.
+export function parseTime(s, after) {
+  const m = String(s || '').trim().toLowerCase().replace(/\./g, '').match(/^(\d{1,2})(?::?(\d{2}))?\s*(a|am|p|pm)?$/)
+  if (!m) return null
+  let h = Number(m[1]), mm = Number(m[2] || 0)
+  if (mm > 59) return null
+  if (m[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (m[3][0] === 'p' ? 12 : 0) }
+  else if (h > 23) return null
+  else if (h >= 1 && h <= 11 && after) { if (h * 60 + mm <= toMin(after)) h += 12 }
+  else if (h >= 1 && h <= 6) h += 12
+  return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+}
+const showTime = v => (v ? fmtTime(v).toLowerCase() : '')
+function TimeText({ label, value, onChange, after }) {
+  const [t, setT] = useState(showTime(value))
+  const [bad, setBad] = useState(false)
+  useEffect(() => { setT(showTime(value)); setBad(false) }, [value])
+  const done = () => {
+    if (!t.trim()) { setBad(false); return value && onChange('') }
+    const v = parseTime(t, after)
+    if (!v) return setBad(true)
+    setBad(false); setT(showTime(v)); if (v !== value) onChange(v)
+  }
+  return <input className={'in wztime' + (bad ? ' bad' : '')} aria-label={label} value={t} onChange={e => setT(e.target.value)} onBlur={done}
+    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
 }
 
 // One line of a vertical pick list: a check (multi) or dot (single), the name, and a note on the right.
