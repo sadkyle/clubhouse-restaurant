@@ -4,7 +4,7 @@ import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
-import { Sheet, Switch, ExitApp, SaveAsk } from '../ui.jsx'
+import { Sheet, Switch, ExitApp, SaveAsk, Toast } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, money, charges, uid, num, barLine, insertLines, toggleHead, FONTS } from './model.js'
 import { Paper, focusRow, lineOf, ZoomControl } from './Paper.jsx'
@@ -50,6 +50,8 @@ export function SheetEditor({ acc, go, eventId }) {
   const [err, setErr] = useState('')
   const [cur, setCur] = useState(null) // the menu row being edited: { which, id }
   const [menus, setMenus] = useState(false)
+  const [review, setReview] = useState(false) // after the wizard: the sheet with only its times open
+  const [toast, setToast] = useState(null)
   const timers = useRef({})
   const norm = useRef({}) // day -> { src, st, data }, so unsaved defaults keep stable ids between renders
   const hist = useRef({ past: [], future: [], at: 0 })
@@ -229,7 +231,15 @@ export function SheetEditor({ acc, go, eventId }) {
     snap(true, 'wizard')
     putEvent({ ...ev, ...rest, ...(d !== ev.start_date ? { start_date: d, end_date: d } : {}) })
     putSheet(d, next)
-    setModal(null); window.history.replaceState(null, '', `?day=${d}`)
+    setModal(null); setReview(true); window.history.replaceState(null, '', `?day=${d}`)
+  }
+  const word = async () => download(await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title }), fileName(`${ev.title} ${day}`) + '.docx')
+  // Share: the Word file through the device's share sheet, where the browser has one.
+  const canShare = typeof navigator !== 'undefined' && !!navigator.canShare && navigator.canShare({ files: [new File([''], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] })
+  const share = async () => {
+    const blob = await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title })
+    const file = new File([blob], fileName(`${ev.title} ${day}`) + '.docx', { type: blob.type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+    try { await navigator.share({ files: [file], title: ev.title }) } catch { /* closed */ }
   }
   const pickDay = d => { setDay(d); setUnlocked(false); window.history.replaceState(null, '', `?day=${d}`) }
   const close = () => { setModal(null); window.history.replaceState(null, '', `?day=${day}`) }
@@ -261,7 +271,13 @@ export function SheetEditor({ acc, go, eventId }) {
   }
 
   return (
-    <Frame go={go} onBack={back} title={ev.title || 'New event'} right={<>
+    <Frame go={go} onBack={back} title={ev.title || 'New event'} right={review && !ro ? <>
+      <button className="hbtn" onClick={() => setReview(false)}>Edit</button>
+      <button className="hbtn" onClick={async () => { try { await flush(); setToast({ msg: 'Saved' }) } catch (e) { setToast({ msg: e.message, kind: 'err' }) } }}>Save</button>
+      {canShare && <button className="hbtn" onClick={share}>Share</button>}
+      <button className="hbtn" onClick={() => setTimeout(() => window.print(), 50)}>Print</button>
+      <button className="hbtn" onClick={word}>Word</button>
+    </> : <>
       {state && <span className="savest">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'unsaved' ? 'Unsaved' : state}</span>}
       {!ro && <button className="hbtn icon" aria-label="Undo" disabled={!h.past.length} onClick={undo}>↶</button>}
       {!ro && <button className="hbtn icon" aria-label="Redo" disabled={!h.future.length} onClick={redo}>↷</button>}
@@ -276,7 +292,8 @@ export function SheetEditor({ acc, go, eventId }) {
         </nav>
       )}
       <datalist id="fsplaces">{places.map(p => <option key={p} value={p} />)}</datalist>
-      {!ro && <Toolbar shift={menus} cur={cur} tpl={activeLayout(st)} style={data.style} onStyle={v => setData(x => { const { style, ...rest } = x; return v ? { ...rest, style: v } : rest })} isHead={!!cur && lineOf(data, cur)?.kind === 'head'} menus={menus} onMenus={() => setMenus(!menus)}
+      <Toast msg={toast?.msg} kind={toast?.kind} onDone={() => setToast(null)} />
+      {!ro && !review && <Toolbar shift={menus} cur={cur} tpl={activeLayout(st)} style={data.style} onStyle={v => setData(x => { const { style, ...rest } = x; return v ? { ...rest, style: v } : rest })} isHead={!!cur && lineOf(data, cur)?.kind === 'head'} menus={menus} onMenus={() => setMenus(!menus)}
         onHeading={() => {
           const was = lineOf(data, cur)
           setData(x => toggleHead(x, cur.which, cur.id))
@@ -284,7 +301,7 @@ export function SheetEditor({ acc, go, eventId }) {
         }} />}
       <ZoomControl />
       <div className={'paperwrap' + (menus && !ro ? ' withmenus' : '')}>
-        <Paper ro={ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
+        <Paper ro={ro || review} timesOnly={review && !ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
           onOpenCharge={c => setModal({ charge: c })} onAddCharge={() => setModal('add')} />
         {menus && !ro && <MenuPanel onClose={() => setMenus(false)}
           onAdd={(which, lines) => { setData(x => insertLines(x, which, cur?.which === which ? cur.id : null, lines)); setCur({ which, id: lines[lines.length - 1].id }); focusRow(lines[lines.length - 1].id, 'desc') }} />}
@@ -315,7 +332,7 @@ export function SheetEditor({ acc, go, eventId }) {
             {!ro && ev.source !== 'outlook' && <button className="btn big" onClick={() => setModal('event')}>Event details</button>}
             {!ro && <button className="btn big show-sm" onClick={() => setModal('build')}>Event Wizard</button>}
             {!ro && <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>}
-            <button className="btn big" onClick={async () => { close(); download(await buildDocx({ sheets: [{ head: ev, day, data, roomNames }], st, title: ev.title }), fileName(`${ev.title} ${day}`) + '.docx') }}>Word</button>
+            <button className="btn big" onClick={async () => { close(); await word() }}>Word</button>
             <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print or PDF</button>
             <button className="btn big" onClick={async () => {
               const { title, contact, phone, email, sponsor, guest_count } = ev
@@ -333,8 +350,7 @@ export function SheetEditor({ acc, go, eventId }) {
       {modal === 'delwait' && <Sheet title="Deleting…" onClose={close} />}
       {modal?.delAsk && <DeleteAsk items={modal.delAsk} onClose={close} onDelete={removeNow} />}
       {modal?.delErr && <Sheet title="Could not delete" onClose={close} footer={<button className="btn" onClick={close}>OK</button>}><div className="formerr">{modal.delErr}</div></Sheet>}
-      {modal === 'build' && <Builder ev={ev} data={data} rooms={rooms} roomNames={roomNames} places={places} onClose={close}
-        onDone={wizardDone} />}
+      {modal === 'build' && <Builder ev={ev} data={data} st={st} rooms={rooms} onClose={close} onClubhouse={close} onDone={wizardDone} />}
       {modal === 'add' && <AddCharge st={st} onClose={close}
         onPick={p => {
           if (p && num(p.amount) != null) { setData(x => ({ ...x, charges: [...x.charges, { id: uid(), label: p.label, src: 'fixed', amount: String(p.amount), house: !!p.house, tax: p.tax || 0 }] })); close() }

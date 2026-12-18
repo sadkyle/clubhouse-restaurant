@@ -176,7 +176,7 @@ input.cell:focus, textarea.cell:focus { background: #FFF6E3; box-shadow: inset 0
 .libflags { display: flex; gap: 16px; font-size: 13px; }
 .libflags label { display: inline-flex; gap: 6px; align-items: center; }
 .libitems { display: flex; flex-direction: column; gap: 4px; }
-.libitem { display: grid; grid-template-columns: 1.2fr 2fr 96px 24px; gap: 6px; align-items: center; }
+.libitem { display: grid; grid-template-columns: 1.2fr 2fr 96px 120px 24px; gap: 6px; align-items: center; }
 .libitem.hd span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .libitem .in { padding: 6px 8px; font-size: 13px; }
 .libitems .addln { align-self: flex-start; opacity: 1; }
@@ -363,3 +363,26 @@ tr.lifted.settle { transition: transform .16s cubic-bezier(.2,.8,.3,1.2); }
 body.nosel, body.nosel * { user-select: none !important; cursor: grabbing !important; }
 .fgrip .grip { cursor: grab; touch-action: none; }
 .fcharges tr.crow.ed { touch-action: none; }
+
+/* Package items: what a dish contains */
+.libcont { text-align: left; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: #fff; }
+.libcont.none { color: var(--muted); }
+
+/* Event Wizard */
+.wzwho { margin: 0; display: flex; align-items: baseline; gap: 8px; font: 600 16px var(--sans); }
+.wzwho small { color: var(--muted); font-weight: 600; font-size: 12px; }
+.bopt .wzbooked { color: var(--red); }
+.bopt:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+.bopt.sm { padding: 9px 12px; }
+.bopt.sm b { font-size: 14px; }
+.wzsub { margin: 4px 0 0; font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.wzchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chipbtn { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; font: 600 14px var(--sans); color: var(--ink); cursor: pointer; }
+.chipbtn.on { border-color: var(--rust); background: #FBF0E8; color: var(--rust); }
+.wzflags { display: flex; flex-direction: column; gap: 8px; }
+.wzflag { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: center; padding: 8px 10px; background: var(--parch); border: 1px solid var(--line); border-radius: var(--r); }
+.chip.red { background: var(--red-bg); color: var(--red); border-color: #E3A89F; }
+.wzinc { margin: 0; padding: 10px 12px; background: var(--parch); border: 1px solid var(--line); border-radius: var(--r); font-size: 14px; }
+.wzinc .lbl { display: block; margin-bottom: 2px; }
+.delpick label small { color: var(--muted); font-weight: 600; }
+.delpick label .grow { flex: 1; }

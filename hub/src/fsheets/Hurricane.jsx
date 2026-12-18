@@ -111,7 +111,7 @@ export function Hurricane({ acc, go }) {
         <span className="barttl hide-sm">Function Sheets</span>
         <span className="grow" />
         {state && editing && <span className="savest">{state}</span>}
-        {editor && !editing && <button className="hbtn" onClick={() => setModal('new')}>+ New sheet</button>}
+        {editor && !editing && <button className="hbtn" onClick={() => setModal('new')}>+ New event</button>}
         {editor && !editing && <button className="hbtn" onClick={startEdit}>Edit</button>}
         {editor && editing && <button className="hbtn primary" onClick={done}>Done</button>}
         {editor && !editing && !published && <button className="hbtn" onClick={() => setModal('publish')}>Publish</button>}

@@ -69,7 +69,7 @@ function SheetList({ acc, go }) {
         <select className="hsel" value={range} onChange={e => setRange(e.target.value)} aria-label="Show">
           {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        {editor && <button className="hbtn" onClick={() => setPick(true)}>+ New sheet</button>}
+        {editor && <button className="hbtn" onClick={() => setPick(true)}>+ New event</button>}
       </header>
       <main className="fslist">
         {err && <div className="formerr">{err}</div>}

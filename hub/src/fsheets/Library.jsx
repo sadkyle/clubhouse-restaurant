@@ -3,6 +3,7 @@ import { listPackages, savePackage, removePackage } from '../lib/club.js'
 import { hasPerm } from '../lib/access.js'
 import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { num } from './model.js'
+import { CONTAINS } from './Builder.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const PICKS = [['all', 'All included'], ['opt', 'Optional'], ['1', 'Pick 1'], ['2', 'Pick 2'], ['3', 'Pick 3'], ['4', 'Pick 4'], ['5', 'Pick 5'], ['6', 'Pick 6']]
@@ -69,6 +70,7 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
   const set = (k, v) => setP(x => ({ ...x, [k]: v }))
   const setCourse = (ci, patch) => set('courses', p.courses.map((c, i) => (i === ci ? { ...c, ...patch } : c)))
   const based = num(p.price) != null // package has a base price: item prices are supplements
+  const [tags, setTags] = useState(null) // { ci, ii } of the item whose Contains list is open
   const setItem = (ci, ii, patch) => setCourse(ci, { items: p.courses[ci].items.map((it, i) => (i === ii ? { ...it, ...patch } : it)) })
   const [start] = useState(() => JSON.stringify(pkg))
   const dirty = can && JSON.stringify(p) !== start
@@ -133,13 +135,14 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
               </div>
             )}
             <div className="libitems">
-              <div className="libitem hd"><span>Item</span><span>Description</span><span>{based ? 'Supplement' : 'Price pp'}</span><span /></div>
+              <div className="libitem hd"><span>Item</span><span>Description</span><span>{based ? 'Supplement' : 'Price pp'}</span><span>Contains</span><span /></div>
               {c.items.map((it, ii) => (
                 <div key={ii} className="libitem">
                   <input className="in" value={it.name} aria-label="Item" onChange={e => setItem(ci, ii, { name: e.target.value })} />
                   <input className="in" value={it.desc || ''} aria-label="Description" onChange={e => setItem(ci, ii, { desc: e.target.value })} />
                   <input className="in" inputMode="decimal" value={(based ? it.supp ?? it.price : it.price ?? it.supp) ?? ''} aria-label={based ? 'Supplement' : 'Price pp'}
                     onChange={e => setItem(ci, ii, based ? { supp: e.target.value, price: null } : { price: e.target.value, supp: null })} />
+                  <button className={'in libcont' + (it.contains?.length ? '' : ' none')} aria-label={`Contains, ${it.name || 'item'}`} onClick={() => setTags({ ci, ii })}>{it.contains?.length ? it.contains.join(', ') : 'None'}</button>
                   <button className="mini del" aria-label="Remove item" onClick={() => setCourse(ci, { items: c.items.filter((_, i) => i !== ii) })}>×</button>
                 </div>
               ))}
@@ -150,6 +153,21 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
         {!bev && <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => set('courses', [...p.courses, { name: 'Course', pick: 1, items: [] }])}>+ Course</button>}
         {err && <div className="formerr">{err}</div>}
       </div>
+      {tags && (() => {
+        const it = p.courses[tags.ci]?.items[tags.ii]
+        if (!it) return null
+        const cur = it.contains || []
+        return (
+          <Sheet title={it.name || 'Contains'} onClose={() => setTags(null)} footer={<button className="btn primary" onClick={() => setTags(null)}>Done</button>}>
+            <div className="delpick">
+              {CONTAINS.map(c => {
+                const on = cur.includes(c)
+                return <label key={c} className={on ? 'on' : ''}><input type="checkbox" checked={on} onChange={() => setItem(tags.ci, tags.ii, { contains: on ? cur.filter(x => x !== c) : [...cur, c] })} />{c}</label>
+              })}
+            </div>
+          </Sheet>
+        )
+      })()}
     </Sheet>
   )
 }

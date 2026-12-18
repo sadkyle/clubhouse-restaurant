@@ -108,7 +108,7 @@ function SponsorCell({ value, onPick, onText, style }) {
 
 // The sheet, laid out by the template. onHeadMany (sheet editor only) turns Member Sponsor into a member search;
 // onDate lets a single-day event change its date. design: the template designer's selection, drag and resize hooks.
-export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow, layout: given, design }) {
+export function Paper({ ro, timesOnly, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow, layout: given, design }) {
   const base = useMemo(() => given || activeLayout(st), [given, st])
   const layout = useMemo(() => sheetLayout(base, data), [base, data])
   const ctx = { ro: ro || !!design, head, data, day, roomNames, onHead, onHeadMany, onDate, setData }
@@ -129,7 +129,7 @@ export function Paper({ ro, st, day, data, head, onHead, onHeadMany, onDate, roo
         if (sec.type === 'grid') return wrap(<Grid sec={sec} ctx={ctx} design={design} />)
         if (sec.type === 'menu') {
           const food = sec.which === 'food'
-          return wrap(<MenuTable ro={ctx.ro} st={st} cols={sec.cols} which={sec.which} onRow={onRow} design={design} secId={sec.id}
+          return wrap(<MenuTable ro={ctx.ro} timesOnly={timesOnly} st={st} cols={sec.cols} which={sec.which} onRow={onRow} design={design} secId={sec.id}
             blocks={food ? data.blocks : [{ id: 'bev', lines: data.bev }]}
             onBlocks={food ? fn => setData(x => ({ ...x, blocks: fn(x.blocks) })) : fn => setData(x => ({ ...x, bev: fn([{ id: 'bev', lines: x.bev }])[0].lines }))} />)
         }
@@ -292,7 +292,7 @@ const emptyLine = l => !l.name && !l.desc && !l.price && !l.hi && !l.qty
 // 30 -> 30.00, 1500 -> 1,500.00; anything that isn't a plain number stays as typed.
 export const fmtPrice = v => (/^\s*\$?\s*(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?\s*$/.test(v || '') && /\d/.test(v) ? num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v)
 
-function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId }) {
+function MenuTable({ blocks, onBlocks, cols, ro, timesOnly, st, which, onRow, design, secId }) {
   const ph = useRef(uid()) // the one line shown on an empty table
   if (blocks.some(b => b.lines.some(l => l.id === ph.current))) ph.current = uid()
   const clone = bs => bs.map(b => ({ ...b, lines: [...b.lines] }))
@@ -397,8 +397,8 @@ function MenuTable({ blocks, onBlocks, cols, ro, st, which, onRow, design, secId
               {cols.map(c => {
                 if (c.key === 'time') return (
                   <td key="time" className="ftime">
-                    <Cell ro={ro} multi value={r.first ? b.time : ''} data-f="time" tabIndex={isHead ? 0 : -1} aria-label="Time" onChange={v => setTime(r, v)} onKeyDown={keys(r, 'time')} />
-                    {r.first && (b.time || b.place) && <Cell ro={ro} list="fsplaces" value={b.place} tabIndex={-1} aria-label="Place" onChange={v => edit(bs => { const p = at(bs, r.l.id); if (p) bs[p.bi] = { ...bs[p.bi], place: v }; return bs })} className="i" />}
+                    <Cell ro={ro && !timesOnly} multi value={r.first ? b.time : ''} data-f="time" tabIndex={isHead || timesOnly ? 0 : -1} aria-label="Time" onChange={v => setTime(r, v)} onKeyDown={timesOnly ? undefined : keys(r, 'time')} />
+                    {r.first && (b.time || b.place) && <Cell ro={ro && !timesOnly} list="fsplaces" value={b.place} tabIndex={-1} aria-label="Place" onChange={v => edit(bs => { const p = at(bs, r.l.id); if (p) bs[p.bi] = { ...bs[p.bi], place: v }; return bs })} className="i" />}
                   </td>
                 )
                 if (c.key === 'menu') return [
