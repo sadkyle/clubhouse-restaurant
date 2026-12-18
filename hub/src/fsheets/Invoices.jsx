@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sb } from '../lib/supabase.js'
 import { listInvoices, getInvoice, createInvoice, saveInvoice, deleteInvoice, publicInvoice } from '../lib/club.js'
 import { fmtDate, today } from '../lib/time.js'
-import { Sheet, Field, ExitApp } from '../ui.jsx'
+import { Sheet, Field, ExitApp, DotMenu } from '../ui.jsx'
 import { Frame, ChargeSheet } from './SheetEditor.jsx'
 import { Paper, ZoomControl } from './Paper.jsx'
 import { normalize, blankSheet, charges, DEFAULT_SETTINGS } from './model.js'
@@ -120,25 +120,21 @@ export function InvoiceEditor({ go, id, back: backTo = '/function-sheets/invoice
         {state && <span className="savest">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state}</span>}
         <span className={'chip' + (inv.status === 'paid' ? ' ok' : '')}>{STATUS[inv.status]}</span>
         <button className="hbtn" disabled={noSend} onClick={() => setModal('send')}>Send</button>
-        <button className="hbtn" onClick={() => setModal('more')}>More</button>
+        <DotMenu button={{ text: 'More' }} label="More" items={[
+          { head: 'Status' },
+          ...Object.entries(STATUS).map(([k, v]) => ({ label: v, check: inv.status === k, onClick: () => save({ status: k }) })),
+          { sep: true },
+          { label: 'Word', onClick: word },
+          { label: 'Print or PDF', onClick: () => setTimeout(() => window.print(), 50) },
+          { sep: true },
+          { label: 'Delete invoice', danger: true, onClick: () => setModal('delete') },
+        ]} />
       </header>
       <ZoomControl />
       <div className="paperwrap">
         <Paper invoice st={st} day={inv.day} data={inv.data} head={inv.head} onHead={(k, v) => save({ head: { ...inv.head, [k]: v } })}
           setData={setData} onOpenCharge={c => setModal({ charge: c })} />
       </div>
-      {modal === 'more' && (
-        <Sheet title="More" onClose={() => setModal(null)}>
-          <div className="stack">
-            <Field label="Status">
-              <select className="in" value={inv.status} onChange={e => save({ status: e.target.value })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            </Field>
-            <button className="btn big" onClick={word}>Word</button>
-            <button className="btn big" onClick={() => { setModal(null); setTimeout(() => window.print(), 50) }}>Print or PDF</button>
-            <button className="btn big danger" onClick={() => setModal('delete')}>Delete invoice</button>
-          </div>
-        </Sheet>
-      )}
       {modal === 'delete' && (
         <Sheet title="Delete this invoice?" onClose={() => setModal(null)}
           footer={<><button className="btn" onClick={() => setModal(null)}>Cancel</button><button className="btn danger" onClick={async () => { await deleteInvoice(id); back() }}>Delete</button></>}>

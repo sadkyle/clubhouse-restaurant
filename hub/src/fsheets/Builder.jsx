@@ -16,6 +16,17 @@ const CLASH = {
 }
 const clashes = (need, contains = []) => (CLASH[need] || [need]).some(c => contains.includes(c))
 
+// Package categories: these first in this order, any others A to Z, uncategorized last as Other.
+export const CATEGORIES = ['Lunch', 'Dinner', "Hors d'Oeuvres", 'Meetings', 'Misc. Buffets']
+const byName = (a, b) => a.name.localeCompare(b.name)
+export function groupPackages(list) {
+  const m = new Map()
+  for (const p of list) { const c = (p.category || '').trim() || 'Other'; if (!m.has(c)) m.set(c, []); m.get(c).push(p) }
+  const rank = c => (c === 'Other' ? 1e4 : CATEGORIES.includes(c) ? CATEGORIES.indexOf(c) : 100)
+  return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort(byName) }))
+}
+const STEP_NAMES = { setup: 'Setup', contact: 'Contact', rooms: 'Rooms', package: 'Package', diet: 'Dietary', bev: 'Beverages', needs: 'Additional needs' }
+
 const plus3 = t => (t ? fromMin(Math.min(toMin(t) + 180, 1425)) : '')
 const overlaps = (a, b) => {
   const s1 = a.start_time ? toMin(a.start_time.slice(0, 5)) : 0, e1 = a.end_time ? toMin(a.end_time.slice(0, 5)) : 1440
@@ -63,7 +74,7 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
   const flagged = dishes.filter(d => f.needs.some(n => clashes(n, d.contains)))
 
   const order = ['kind', 'setup', 'contact', 'rooms', 'package', ...courses.map((_, n) => 'course' + n), 'diet', 'bev', 'needs']
-  const at = order.indexOf(step.k)
+  const at = Math.max(0, order.indexOf(step.k))
   const next = () => (at + 1 < order.length ? setStep({ k: order[at + 1] }) : finish())
   const back = () => setStep({ k: order[Math.max(0, at - 1)] })
 
@@ -99,14 +110,15 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
       setup: [f.setup.trim(), diet].filter(Boolean).join('\n'),
     }, {
       title: f.title.trim(), rooms: f.rooms, contact: f.contact.trim(), phone: f.phone.trim(), email: f.email.trim(),
-      sponsor: f.sponsor.trim(), member_id: f.sponsorId, start_time: f.start || null, end_time: (f.start && f.end) || null,
+      sponsor: f.sponsor.trim(), member_id: f.sponsorId, start_time: f.start || null, end_time: (f.start && f.end && f.end > f.start && f.end) || null,
       guest_count: f.guests || null,
       ...(!multi && f.date !== ev.start_date ? { start_date: f.date, end_date: f.date } : {}),
     }, roomNames)
   }
 
-  let title = 'Event Wizard', body = null, canNext = true, nextLabel = 'Next', foot = true
-  const k = step.k
+  let title = 'Event Wizard', body = null, nextLabel = 'Next', foot = true
+  // Nothing is locked: any step can be opened from the bar; blanks are flagged on the review screen.
+  const k = step.k.startsWith('course') && !courses[Number(step.k.slice(6))] ? 'package' : step.k
   if (!pkgs) body = null
   else if (k === 'kind') {
     foot = false
@@ -118,7 +130,6 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     )
   } else if (k === 'setup') {
     title = 'Private event'
-    canNext = !!f.title.trim() && !!f.contact.trim() && (!f.sponsored || !!f.sponsorId) && !(f.start && f.end && f.end <= f.start)
     body = (
       <div className="stack">
         <Field label={f.sponsored ? 'Primary contact (non-member)' : 'Primary contact'}>
@@ -157,17 +168,14 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
   } else if (k === 'rooms') {
     title = 'Rooms'
     const taken = key => booked.find(e => (e.rooms || []).includes(key) && overlaps(e, { start_time: f.start, end_time: f.end }))
-    canNext = f.rooms.length > 0
     body = (
       <div className="stack">
-        <div className="bpick">
-          {rooms.map(r => {
+        <div className="wzlist">
+          {[...rooms].sort(byName).map(r => {
             const t = taken(r.key), on = f.rooms.includes(r.key)
             return (
-              <button key={r.key} className={'bopt' + (on ? ' on' : '')} disabled={!!t && !on}
-                onClick={() => set({ rooms: on ? f.rooms.filter(x => x !== r.key) : [...f.rooms, r.key] })}>
-                <b>{r.name}</b>{t && <span className="wzbooked">Booked: {t.title}</span>}
-              </button>
+              <Row key={r.key} multi on={on} disabled={!!t && !on} name={r.name} right={t && <span className="wzbooked">Booked: {t.title}</span>}
+                onClick={() => set({ rooms: on ? f.rooms.filter(x => x !== r.key) : [...f.rooms, r.key] })} />
             )
           })}
         </div>
@@ -176,30 +184,18 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     )
   } else if (k === 'package') {
     title = 'Package'
-    canNext = !!f.main || f.scratch
     body = (
       <div className="stack">
-        <div className="bpick">
-          {food.map(p => (
-            <button key={p.id} className={'bopt' + (f.main === p.id ? ' on' : '')} onClick={() => set({ main: f.main === p.id ? null : p.id, scratch: false, picks: {}, notes: {}, addons: f.addons.filter(a => a !== p.id) })}>
-              <b>{p.name}</b><span>{num(p.price) != null ? `${p.price}pp` : ''}</span>
-            </button>
-          ))}
-          <button className={'bopt' + (f.scratch ? ' on' : '')} onClick={() => set({ scratch: !f.scratch, main: null, picks: {}, notes: {} })}><b>Start from scratch</b></button>
+        <div className="wzlist">
+          <Row on={f.scratch} name="Start from scratch" onClick={() => set({ scratch: !f.scratch, main: null, picks: {}, notes: {} })} />
         </div>
+        <Groups list={food} label="Package" isOn={p => f.main === p.id}
+          onPick={p => set({ main: f.main === p.id ? null : p.id, scratch: false, picks: {}, notes: {}, addons: f.addons.filter(a => a !== p.id) })} />
         {(f.main || f.scratch) && (
           <>
             <h4 className="wzsub">Add-ons</h4>
-            <div className="bpick">
-              {food.filter(p => p.id !== f.main).map(p => {
-                const on = f.addons.includes(p.id)
-                return (
-                  <button key={p.id} className={'bopt sm' + (on ? ' on' : '')} onClick={() => set({ addons: on ? f.addons.filter(a => a !== p.id) : [...f.addons, p.id] })}>
-                    <b>{p.name}</b><span>{num(p.price) != null ? `${p.price}pp` : ''}</span>
-                  </button>
-                )
-              })}
-            </div>
+            <Groups multi list={food.filter(p => p.id !== f.main)} label="Add-on" isOn={p => f.addons.includes(p.id)}
+              onPick={p => set({ addons: f.addons.includes(p.id) ? f.addons.filter(a => a !== p.id) : [...f.addons, p.id] })} />
           </>
         )}
       </div>
@@ -211,7 +207,6 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     const toggle = ii => set({ picks: { ...f.picks, [i]: picked.includes(ii) ? picked.filter(x => x !== ii) : picked.length < cap ? [...picked, ii] : picked } })
     const extra = c.pick != null && c.extra ? Math.max(0, picked.length - c.pick) : 0
     title = c.name
-    canNext = c.optional || c.pick == null || picked.length >= c.pick
     body = (
       <>
         <div className="bcount">
@@ -259,12 +254,11 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     body = (
       <div className="stack">
         {main?.includes && <p className="wzinc"><span className="lbl">Included</span>{main.includes}</p>}
-        <div className="bpick">
-          <button className={'bopt sm' + (!f.bar ? ' on' : '')} onClick={() => set({ bar: null })}><b>No bar package</b></button>
-          {bev.map(p => (
-            <button key={p.id} className={'bopt sm' + (f.bar === p.id ? ' on' : '')} onClick={() => set({ bar: p.id })}>
-              <b>{p.name}</b><span>{num(p.price) != null ? `${p.price}pp${num(p.addl) != null ? `, ${p.addl} each added hour` : ''}` : ''}</span>
-            </button>
+        <div className="wzlist">
+          <Row on={!f.bar} name="No bar package" onClick={() => set({ bar: null })} />
+          {[...bev].sort(byName).map(p => (
+            <Row key={p.id} on={f.bar === p.id} name={p.name} onClick={() => set({ bar: p.id })}
+              right={num(p.price) != null ? `${p.price}pp${num(p.addl) != null ? `, ${p.addl} each added hour` : ''}` : ''} />
           ))}
         </div>
         {bp && num(bp.price) != null && (
@@ -301,16 +295,63 @@ export function Builder({ ev, data, st, rooms = [], onClose, onDone, onClubhouse
     )
   }
 
+  const steps = order.slice(1)
+  const pos = steps.indexOf(k)
   return (
     <Sheet title={title} onClose={onClose} wide
       footer={foot ? <>
         <button className="btn" style={{ marginRight: 'auto' }} onClick={back}>Back</button>
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!canNext || !pkgs} onClick={next}>{nextLabel}</button>
+        <button className="btn primary" disabled={!pkgs} onClick={next}>{nextLabel}</button>
       </> : undefined}>
+      {k !== 'kind' && pkgs && (
+        <nav className="wzbar" aria-label="Steps" style={{ '--n': steps.length }}>
+          <i className="wzfill" style={{ width: `${((pos + 1) / steps.length) * 100}%` }} />
+          {steps.map((s, i) => (
+            <button key={s} type="button" className={'wzseg' + (i === pos ? ' cur' : i < pos ? ' done' : '')} aria-current={i === pos ? 'step' : undefined}
+              onClick={() => setStep({ k: s })}>
+              {STEP_NAMES[s] || courses[Number(s.slice(6))]?.c.name}
+            </button>
+          ))}
+        </nav>
+      )}
       {err && <div className="formerr">{err}</div>}
       {body}
     </Sheet>
+  )
+}
+
+// One line of a vertical pick list: a check (multi) or dot (single), the name, and a note on the right.
+function Row({ on, multi, disabled, name, right, onClick }) {
+  return (
+    <button type="button" className={'wzrow' + (on ? ' on' : '')} role={multi ? 'checkbox' : 'radio'} aria-checked={!!on} disabled={disabled} onClick={onClick}>
+      <i className={'mk' + (multi ? ' sq' : '')} /><span className="nm">{name}</span>{right ? <span className="r">{right}</span> : null}
+    </button>
+  )
+}
+
+// Packages grouped by category, each group folded until opened. A group holding a picked package opens on its own.
+function Groups({ list, isOn, onPick, multi, label }) {
+  const groups = groupPackages(list)
+  const [open, setOpen] = useState(() => new Set(groups.filter(g => g.items.some(isOn)).map(g => g.name)))
+  const flip = n => setOpen(s => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x })
+  return (
+    <div className="wzlist">
+      {groups.map(g => {
+        const picked = g.items.filter(isOn).length
+        const shown = open.has(g.name)
+        return (
+          <div key={g.name} className={'wzgrp' + (shown ? ' open' : '')}>
+            <button type="button" className="wzgh" aria-expanded={shown} aria-label={`${label}s: ${g.name}`} onClick={() => flip(g.name)}>
+              <span className="chev">›</span><span className="nm">{g.name}</span>{picked > 0 && <span className="chip ok">{picked}</span>}
+            </button>
+            {shown && g.items.map(p => (
+              <Row key={p.id} multi={multi} on={isOn(p)} name={p.name} onClick={() => onPick(p)} right={num(p.price) != null ? `${p.price}pp` : ''} />
+            ))}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 

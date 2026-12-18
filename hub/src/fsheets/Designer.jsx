@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveSettings, sheetsInRange, diningRooms } from '../lib/club.js'
-import { Sheet, Switch, ExitApp, Toast } from '../ui.jsx'
+import { Sheet, Switch, ExitApp, Toast, DotMenu } from '../ui.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 import { today, addDays, fmtDate } from '../lib/time.js'
 import { normalize, blankSheet, uid, FONTS } from './model.js'
@@ -193,7 +193,15 @@ export function Designer({ go }) {
         <button className="hbtn icon" aria-label="Undo" disabled={!hist.current.past.length} onClick={undo}>↶</button>
         <button className="hbtn icon" aria-label="Redo" disabled={!hist.current.future.length} onClick={redo}>↷</button>
         <button className="hbtn" onClick={saveNow}>Save</button>
-        <button className="hbtn" onClick={() => setModal('more')}>More</button>
+        <DotMenu button={{ text: 'More' }} label="More" items={[
+          cur !== inUse && { label: 'Use for all sheets', onClick: () => store(tpls, cur) },
+          { label: 'Save as', onClick: () => setModal('saveas') },
+          { label: 'Start from a copy', onClick: () => setModal('copy') },
+          { label: 'Rename', onClick: () => setModal('rename') },
+          { label: 'Reset to default', onClick: () => setModal('reset') },
+          cur !== inUse && { sep: true },
+          cur !== inUse && { label: 'Delete template', danger: true, onClick: () => setModal('remove') },
+        ]} />
       </header>
       <ZoomControl />
       <Toast msg={toast?.msg} kind={toast?.kind} onDone={() => setToast(null)} />
@@ -255,18 +263,6 @@ export function Designer({ go }) {
               <label><span className="lbl">Spacing</span><select className="in" value={layout.spacing} onChange={e => setL({ spacing: e.target.value })}>{Object.entries(SPACING).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></label>
               <label><span className="lbl">Header shade</span><input className="in dcolor" type="color" value={layout.shade} onChange={e => setL({ shade: e.target.value.toUpperCase() }, 'shade')} /></label>
             </div>
-          </div>
-        </Sheet>
-      )}
-      {modal === 'more' && (
-        <Sheet title="Template" onClose={close}>
-          <div className="stack">
-            {cur !== inUse && <button className="btn big primary" onClick={() => { store(tpls, cur); close() }}>Use for all sheets</button>}
-            <button className="btn big" onClick={() => setModal('saveas')}>Save as</button>
-            <button className="btn big" onClick={() => setModal('copy')}>Start from a copy</button>
-            <button className="btn big" onClick={() => setModal('rename')}>Rename</button>
-            <button className="btn big" onClick={() => setModal('reset')}>Reset to default</button>
-            {cur !== inUse && <button className="btn big danger" onClick={() => setModal('remove')}>Delete template</button>}
           </div>
         </Sheet>
       )}

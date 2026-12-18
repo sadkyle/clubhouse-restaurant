@@ -1007,3 +1007,9 @@ body.dragging, body.dragging * { user-select: none !important; cursor: inherit; 
 .toast.err { background: var(--red); animation: toastin .18s ease-out, toastout .3s ease-in 3.7s forwards; }
 @keyframes toastin { from { opacity: 0; transform: translate(-50%, 8px); } }
 @keyframes toastout { to { opacity: 0; } }
+
+/* Menu headings, dividers and ticks (More menus) */
+.dotsep { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.dothead { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 6px 10px 2px; }
+.dotitem.chk { padding-right: 30px; position: relative; }
+.dotitem.chk.on::after { content: '✓'; position: absolute; right: 10px; color: var(--rust); font-weight: 700; }

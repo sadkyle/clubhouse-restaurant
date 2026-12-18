@@ -108,10 +108,10 @@ function SponsorCell({ value, onPick, onText, style }) {
 
 // The sheet, laid out by the template. onHeadMany (sheet editor only) turns Member Sponsor into a member search;
 // onDate lets a single-day event change its date. design: the template designer's selection, drag and resize hooks.
-export function Paper({ ro, timesOnly, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow, layout: given, design }) {
+export function Paper({ ro, timesOnly, st, day, data, head, onHead, onHeadMany, onDate, roomNames = '', setData, onOpenCharge, onAddCharge, invoice, onRow, layout: given, design, flagBlank }) {
   const base = useMemo(() => given || activeLayout(st), [given, st])
   const layout = useMemo(() => sheetLayout(base, data), [base, data])
-  const ctx = { ro: ro || !!design, head, data, day, roomNames, onHead, onHeadMany, onDate, setData }
+  const ctx = { ro: ro || !!design, head, data, day, roomNames, onHead, onHeadMany, onDate, setData, flag: !!flagBlank && !design }
   return (
     <article className={'paper' + (ctx.ro ? ' ro' : '') + (invoice ? ' inv' : '') + (design ? ' design' : '')} style={paperStyle(layout)}>
       <PrintPage layout={layout} />
@@ -214,8 +214,11 @@ function GridCell({ cl, ctx, design }) {
     const io = FIELD_IO[cl.field]
     value = io ? <Cell ro={ctx.ro} multi={io.multi} value={io.get(ctx)} ph={io.ph ? io.ph(ctx) : ''} style={vs} aria-label={FIELDS[cl.field]} onChange={v => io.set && io.set(ctx, v)} /> : null
   }
-  return <div className={'fcell ' + (cl.labelAt === 'above' ? 'ab' : 'il')}>{label}<span className="fval">{value}</span></div>
+  const blank = ctx.flag && cl.kind === 'field' && MUST.includes(cl.field) && !String(cellValue(cl, ctx) || '').trim()
+  return <div className={'fcell ' + (cl.labelAt === 'above' ? 'ab' : 'il') + (blank ? ' blank' : '')}>{label}<span className="fval">{value}</span></div>
 }
+// Header fields the review screen flags when they're empty.
+const MUST = ['title', 'date', 'timing', 'location', 'guests', 'contact', 'phone', 'email']
 
 // Click-to-edit text. Looks like the printed sheet until focused.
 export function Cell({ value, onChange, ro, multi, center, bold, italic, ph, list, className = '', style, ...more }) {

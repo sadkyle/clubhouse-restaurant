@@ -3,7 +3,7 @@ import { sheetsInRange, diningRooms, getWeek, saveWeek, publishWeek } from '../l
 import { canEdit } from '../lib/access.js'
 import { today, addDays } from '../lib/time.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
-import { Sheet, ExitApp, SaveAsk } from '../ui.jsx'
+import { Sheet, ExitApp, SaveAsk, DotMenu } from '../ui.jsx'
 import { uid } from './model.js'
 import { useFsSettings } from './settings.js'
 import { mondayOf, weekTitle, weekRange, dayName, monthDay, buildWeek } from './hurricane.js'
@@ -115,7 +115,13 @@ export function Hurricane({ acc, go }) {
         {editor && !editing && <button className="hbtn" onClick={startEdit}>Edit</button>}
         {editor && editing && <button className="hbtn primary" onClick={done}>Done</button>}
         {editor && !editing && !published && <button className="hbtn" onClick={() => setModal('publish')}>Publish</button>}
-        {!editing && <button className="hbtn" onClick={() => setModal('more')}>More</button>}
+        {!editing && <DotMenu button={{ text: 'More' }} label="More" items={[
+          { label: 'Packet', onClick: () => go(`/function-sheets/packet?week=${mon}`) },
+          editor && { label: 'All events', onClick: () => go('/function-sheets/events') },
+          editor && { label: 'Invoices', onClick: () => go('/function-sheets/invoices') },
+          editor && { label: 'Package library', onClick: () => go('/function-sheets/packages') },
+          editor && { label: 'Settings', onClick: () => go('/function-sheets/settings') },
+        ]} />}
       </header>
       <nav className="hwk">
         <button className="hwkarrow" aria-label="Previous week" onClick={() => toWeek(addDays(mon, -7))}>‹</button>
@@ -136,17 +142,6 @@ export function Hurricane({ acc, go }) {
       </div>
 
       {modal === 'new' && <NewSheet go={go} mon={mon} onClose={() => setModal(null)} />}
-      {modal === 'more' && (
-        <Sheet title="More" onClose={() => setModal(null)}>
-          <div className="stack">
-            <button className="btn big" onClick={() => go(`/function-sheets/packet?week=${mon}`)}>Packet</button>
-            {editor && <button className="btn big" onClick={() => go('/function-sheets/events')}>All events</button>}
-            {editor && <button className="btn big" onClick={() => go('/function-sheets/invoices')}>Invoices</button>}
-            {editor && <button className="btn big" onClick={() => go('/function-sheets/packages')}>Package library</button>}
-            {editor && <button className="btn big" onClick={() => go('/function-sheets/settings')}>Settings</button>}
-          </div>
-        </Sheet>
-      )}
       {modal === 'unlock' && (
         <Sheet title="This packet has already been published. Edit anyway?" onClose={() => setModal(null)}
           footer={<><button className="btn" onClick={() => setModal(null)}>Cancel</button><button className="btn primary" onClick={() => { setEditing(true); setModal(null) }}>Edit</button></>} />

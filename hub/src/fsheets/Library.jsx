@@ -3,7 +3,7 @@ import { listPackages, savePackage, removePackage } from '../lib/club.js'
 import { hasPerm } from '../lib/access.js'
 import { Sheet, Field, ExitApp } from '../ui.jsx'
 import { num } from './model.js'
-import { CONTAINS } from './Builder.jsx'
+import { CONTAINS, CATEGORIES, groupPackages } from './Builder.jsx'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
 
 const PICKS = [['all', 'All included'], ['opt', 'Optional'], ['1', 'Pick 1'], ['2', 'Pick 2'], ['3', 'Pick 3'], ['4', 'Pick 4'], ['5', 'Pick 5'], ['6', 'Pick 6']]
@@ -20,6 +20,8 @@ export function Library({ acc, go }) {
   const load = () => listPackages().then(setList).catch(e => setErr(e.message))
   useEffect(() => { load() }, [])
   const group = k => (list || []).filter(p => p.kind === k)
+  const cats = [...new Set([...CATEGORIES, ...(list || []).map(p => (p.category || '').trim()).filter(Boolean)])]
+  const sections = [...groupPackages(group('food')), { name: 'Bar', items: group('bev') }].filter(g => g.items.length)
   return (
     <div className="shell fsx">
       <header className="shellbar">
@@ -31,10 +33,10 @@ export function Library({ acc, go }) {
       </header>
       <main className="fslist">
         {err && <div className="formerr">{err}</div>}
-        {[['food', 'Food'], ['bev', 'Bar']].map(([k, label]) => !!group(k).length && (
-          <section key={k} className="libsec">
-            <h2>{label}</h2>
-            {group(k).map(p => (
+        {sections.map(g => (
+          <section key={g.name} className="libsec">
+            <h2>{g.name}</h2>
+            {g.items.map(p => (
               <button key={p.id} className="fsrow" onClick={() => setOpen(p)}>
                 <span className="fsmain"><b>{p.name}</b><small>{p.includes}</small></span>
                 <span className="chip">{price(p) || 'Priced per item'}</span>
@@ -43,14 +45,14 @@ export function Library({ acc, go }) {
           </section>
         ))}
       </main>
-      {open && <PackageSheet pkg={open} can={can} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); load() }} />}
+      {open && <PackageSheet pkg={open} can={can} cats={cats} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); load() }} />}
     </div>
   )
 }
 
 const n = v => (v === '' || v == null ? null : num(v))
 const cleanPkg = p => ({
-  ...p, name: p.name.trim(), price: n(p.price), addl: n(p.addl), extra_price: n(p.extra_price), min_guests: n(p.min_guests),
+  ...p, name: p.name.trim(), category: p.kind === 'food' ? (p.category || '').trim() || null : null, price: n(p.price), addl: n(p.addl), extra_price: n(p.extra_price), min_guests: n(p.min_guests),
   // One price per item: with a package price it's a supplement, without one it's the item's own price.
   courses: p.courses.map(c => ({ ...c, items: c.items.filter(it => it.name.trim()).map(it => {
     const v = n(it.supp) ?? n(it.price)
@@ -62,7 +64,8 @@ registerResolver('package', {
   discard: () => {},
 })
 
-function PackageSheet({ pkg, can, onClose, onSaved }) {
+function PackageSheet({ pkg, can, cats = CATEGORIES, onClose, onSaved }) {
+  const [newCat, setNewCat] = useState(false)
   const [p, setP] = useState(() => JSON.parse(JSON.stringify(pkg)))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -120,6 +123,17 @@ function PackageSheet({ pkg, can, onClose, onSaved }) {
             ? <Field label="Each added hour pp"><input className="in" inputMode="decimal" value={p.addl ?? ''} onChange={e => set('addl', e.target.value)} /></Field>
             : <Field label="Extra selection pp"><input className="in" inputMode="decimal" value={p.extra_price ?? ''} onChange={e => set('extra_price', e.target.value)} /></Field>}
         </div>
+        {!bev && (
+          <Field label="Category">
+            {newCat
+              ? <input className="in" value={p.category || ''} autoFocus onChange={e => set('category', e.target.value)} />
+              : <select className="in" value={p.category || ''} onChange={e => (e.target.value === '+' ? (setNewCat(true), set('category', '')) : set('category', e.target.value))}>
+                  <option value="">Other</option>
+                  {cats.map(c => <option key={c} value={c}>{c}</option>)}
+                  <option value="+">New category</option>
+                </select>}
+          </Field>
+        )}
         <Field label="Includes"><input className="in" value={p.includes} onChange={e => set('includes', e.target.value)} /></Field>
         {!bev && p.courses.map((c, ci) => (
           <fieldset key={ci} className="libcourse">

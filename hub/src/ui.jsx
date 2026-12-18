@@ -208,8 +208,10 @@ export function MultiPick({ value, options, onChange, label, none = 'None' }) {
   )
 }
 
-// Three-dot menu: a small button that opens a list of actions. items: [{ label, onClick, href, danger }].
-export function DotMenu({ items, label = 'Menu' }) {
+// Three-dot menu: a small button that opens a list of actions. items: [{ label, onClick, href, danger, check, keep }].
+// button: { text, className } shows a labelled button (such as More) in place of the dots. A { head } item is a small
+// heading, a { sep: true } item a divider; check shows a tick beside the label; keep leaves the menu open after a click.
+export function DotMenu({ items, label = 'Menu', button }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -224,12 +226,18 @@ export function DotMenu({ items, label = 'Menu' }) {
   if (!shown.length) return null
   return (
     <div className="dotmenu" ref={ref}>
-      <button type="button" className="dotbtn" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {button
+        ? <button type="button" className={button.className || 'hbtn'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{button.text}</button>
+        : <button type="button" className="dotbtn" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
       {open && (
         <div className="dotlist" role="menu">
-          {shown.map(it => it.href
-            ? <a key={it.label} role="menuitem" className="dotitem" href={it.href} onClick={() => setOpen(false)}>{it.label}</a>
-            : <button key={it.label} type="button" role="menuitem" className={'dotitem' + (it.danger ? ' danger' : '')} onClick={() => { setOpen(false); it.onClick() }}>{it.label}</button>)}
+          {shown.map((it, i) => it.sep ? <hr key={'s' + i} className="dotsep" />
+            : it.head ? <div key={'h' + i} className="dothead">{it.head}</div>
+            : it.href
+              ? <a key={it.label} role="menuitem" className="dotitem" href={it.href} onClick={() => setOpen(false)}>{it.label}</a>
+              : <button key={it.label} type="button" role={it.check != null ? 'menuitemcheckbox' : 'menuitem'} aria-checked={it.check != null ? !!it.check : undefined}
+                  className={'dotitem' + (it.danger ? ' danger' : '') + (it.check != null ? ' chk' : '') + (it.check ? ' on' : '')}
+                  onClick={() => { if (!it.keep) setOpen(false); it.onClick() }}>{it.label}</button>)}
         </div>
       )}
     </div>

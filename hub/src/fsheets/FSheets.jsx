@@ -14,6 +14,8 @@ import { NewSheet } from './NewSheet.jsx'
 import './fsheets.css'
 
 export function FunctionSheets({ acc, go, sub }) {
+  // Function Sheets is sized for a desktop: body.fspc tightens its modals, buttons and lists (Sheet modals sit on body).
+  useEffect(() => { document.body.classList.add('fspc'); return () => document.body.classList.remove('fspc') }, [])
   const editor = canEdit(acc.me, acc.tools, 'function-sheets')
   const [a, b] = (sub || '').split('/')
   if (a === 'packages' && editor) return <Library acc={acc} go={go} />

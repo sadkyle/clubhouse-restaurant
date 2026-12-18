@@ -386,3 +386,71 @@ body.nosel, body.nosel * { user-select: none !important; cursor: grabbing !impor
 .wzinc .lbl { display: block; margin-bottom: 2px; }
 .delpick label small { color: var(--muted); font-weight: 600; }
 .delpick label .grow { flex: 1; }
+
+/* Event Wizard: step bar across the top; any step opens on a click */
+.wzbar { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin: -2px 0 14px; padding-top: 6px; }
+.wzbar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 2px; background: var(--line); }
+.wzfill { position: absolute; left: 0; top: 0; height: 4px; border-radius: 2px; background: var(--rust); transition: width .3s cubic-bezier(.22,.7,.3,1); }
+.wzseg { border: 0; background: none; padding: 5px 2px 2px; font: 600 11px/1.15 var(--sans); color: var(--muted); text-align: center; overflow-wrap: anywhere; cursor: pointer; border-radius: 4px; }
+.wzseg:hover { color: var(--ink); background: var(--parch); }
+.wzseg.done { color: var(--ink); }
+.wzseg.cur { color: var(--rust); }
+
+/* Event Wizard pick lists: one line per room or package, packages folded by category */
+.wzlist { display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.wzrow, .wzgh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; }
+.wzlist > :first-child, .wzlist > :first-child > .wzgh { border-top: 0; }
+.wzrow:hover:not(:disabled), .wzgh:hover { background: var(--parch); }
+.wzrow.on { background: #FBF0E8; }
+.wzrow:disabled { cursor: not-allowed; color: var(--muted); }
+.wzrow .nm, .wzgh .nm { flex: 1; min-width: 0; }
+.wzrow .r, .wzgh .r { font-size: 12.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.wzrow .wzbooked { color: var(--red); }
+.wzrow .mk { flex: none; width: 15px; height: 15px; border: 1.5px solid var(--border); border-radius: 50%; background: #fff; box-sizing: border-box; }
+.wzrow .mk.sq { border-radius: 3px; }
+.wzrow.on .mk { border-color: var(--rust); background: var(--rust); box-shadow: inset 0 0 0 2.5px #fff; }
+.wzrow.on .mk.sq { box-shadow: none; background: var(--rust) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3C/svg%3E") center/11px no-repeat; }
+.wzgh { font-weight: 700; background: var(--parch); }
+.wzgh .chev { width: 12px; color: var(--muted); transition: transform .15s; }
+.wzgrp.open .wzgh .chev { transform: rotate(90deg); }
+.wzgh .chip { font-size: 11px; padding: 0 7px; }
+.wzgrp .wzrow { padding-left: 34px; }
+
+/* Review: empty header fields stand out until filled (screen only) */
+@media screen { .paper td:has(> .fcell.blank) { background: #FFF1B8; box-shadow: inset 0 0 0 2px #E3B23C; } }
+
+/* Function Sheets sized for a desktop (body.fspc while the tool is open) */
+body.fspc .sheet { max-width: 520px; }
+body.fspc .sheet.wide { max-width: 700px; }
+body.fspc .sheethd { padding: 10px 16px; }
+body.fspc .sheethd h2 { font-size: 17px; }
+body.fspc .sheethd .x { font-size: 20px; }
+body.fspc .sheetbody { padding: 14px 16px; }
+body.fspc .sheetft { padding: 10px 16px; }
+body.fspc .stack { gap: 10px; }
+body.fspc .lbl { font-size: 10.5px; margin-bottom: 3px; }
+body.fspc .in { padding: 6px 9px; font-size: 13.5px; }
+body.fspc textarea.in { min-height: 54px; }
+body.fspc .btn, body.fspc .btn.big { padding: 6px 12px; font-size: 13px; font-weight: 500; }
+body.fspc .btn.sm { padding: 3px 8px; font-size: 12px; }
+body.fspc .stack > .btn { align-self: flex-start; }
+body.fspc .bopt { padding: 8px 11px; }
+body.fspc .bopt b { font-size: 14px; }
+body.fspc .two-up .bopt { min-height: 52px; }
+body.fspc .bpick { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+body.fspc .delpick { gap: 4px; }
+body.fspc .delpick label { padding: 6px 10px; font-size: 13.5px; }
+body.fspc .delpick input { width: 15px; height: 15px; }
+body.fspc .chipbtn { padding: 4px 11px; font-size: 13px; }
+body.fspc .timefield { width: 104px; height: 34px; font-size: 14px; }
+body.fspc .timepair { gap: 12px; }
+body.fspc .stepper button { width: 28px; height: 28px; }
+body.fspc .fsrow { padding: 8px 12px; }
+body.fspc .fsdate b { font-size: 15px; }
+body.fspc .libsec h2, body.fspc .fsset .setsec h2 { font-size: 16px; }
+body.fspc .fsset .setsec { padding: 12px 14px; }
+body.fspc .hwkarrow { width: 32px; height: 32px; font-size: 19px; }
+body.fspc .fzoom button { width: 30px; height: 30px; font-size: 17px; }
+body.fspc .shellbar .dotlist { z-index: 60; }
+body.fspc .bpick.two-up { grid-template-columns: 1fr 1fr; }
+body.fspc .stepper span { font-size: 14px; min-width: 28px; }

@@ -4,7 +4,7 @@ import { buildDocx, download, fileName } from './docx.js'
 import { fmtDate } from '../lib/time.js'
 import { canEdit } from '../lib/access.js'
 import { useUnsaved, registerResolver, dropLeft } from '../lib/unsaved.js'
-import { Sheet, Switch, ExitApp, SaveAsk, Toast } from '../ui.jsx'
+import { Sheet, Switch, ExitApp, SaveAsk, Toast, DotMenu } from '../ui.jsx'
 import { EventSheet } from '../shell/EventSheet.jsx'
 import { normalize, blankSheet, newLine, money, charges, uid, num, barLine, insertLines, toggleHead, FONTS } from './model.js'
 import { Paper, focusRow, lineOf, ZoomControl } from './Paper.jsx'
@@ -270,6 +270,12 @@ export function SheetEditor({ acc, go, eventId }) {
     } catch (e) { setModal({ delErr: e.message }) }
   }
 
+  const makeInvoice = async () => {
+    const { title, contact, phone, email, sponsor, guest_count } = ev
+    const i = await createInvoice({ event_id: ev.id, day, head: { title, contact, phone, email, sponsor, guest_count }, data: JSON.parse(JSON.stringify(data)) })
+    go(`/function-sheets/invoices/${i.id}`)
+  }
+
   return (
     <Frame go={go} onBack={back} title={ev.title || 'New event'} right={review && !ro ? <>
       <button className="hbtn" onClick={() => setReview(false)}>Edit</button>
@@ -284,7 +290,17 @@ export function SheetEditor({ acc, go, eventId }) {
       {editor && locked && <button className="hbtn" onClick={() => setModal('unlock')}>Edit</button>}
       {!ro && <button className={'hbtn' + (dirty && !auto ? ' primary' : '')} disabled={!dirty} onClick={save}>Save</button>}
       {!ro && <button className="hbtn hide-sm" onClick={() => setModal('build')}>Event Wizard</button>}
-      {editor && <button className="hbtn" onClick={() => setModal('more')}>More</button>}
+      {editor && <DotMenu button={{ text: 'More' }} label="More" items={[
+        !ro && ev.source !== 'outlook' && { label: 'Event details', onClick: () => setModal('event') },
+        !ro && window.innerWidth <= 760 && { label: 'Event Wizard', onClick: () => setModal('build') },
+        !ro && { label: 'Tax exempt', check: !!data.exempt, keep: true, onClick: () => setData(x => ({ ...x, exempt: !x.exempt })) },
+        { sep: true },
+        { label: 'Word', onClick: () => word() },
+        { label: 'Print or PDF', onClick: () => setTimeout(() => window.print(), 50) },
+        { label: 'Make invoice', onClick: makeInvoice },
+        manager && { sep: true },
+        manager && { label: 'Delete function sheet', danger: true, onClick: () => setModal('del') },
+      ]} />}
     </>}>
       {days.length > 1 && (
         <nav className="daytabs" role="tablist">
@@ -301,7 +317,7 @@ export function SheetEditor({ acc, go, eventId }) {
         }} />}
       <ZoomControl />
       <div className={'paperwrap' + (menus && !ro ? ' withmenus' : '')}>
-        <Paper ro={ro || review} timesOnly={review && !ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
+        <Paper ro={ro || review} timesOnly={review && !ro} flagBlank={review && !ro} onRow={setCur} st={st} day={day} data={data} head={ev} onHead={setEvField} onHeadMany={setEvFields} onDate={days.length === 1 ? setDate : null} roomNames={roomNames} setData={setData}
           onOpenCharge={c => setModal({ charge: c })} onAddCharge={() => setModal('add')} />
         {menus && !ro && <MenuPanel onClose={() => setMenus(false)}
           onAdd={(which, lines) => { setData(x => insertLines(x, which, cur?.which === which ? cur.id : null, lines)); setCur({ which, id: lines[lines.length - 1].id }); focusRow(lines[lines.length - 1].id, 'desc') }} />}
@@ -326,23 +342,6 @@ export function SheetEditor({ acc, go, eventId }) {
       {modal === 'event' && <EventSheet event={ev} rooms={rooms} date={ev.start_date} onClose={close}
         onSaved={e => { setEv(e); close(); if (!daysOf(e).includes(day)) pickDay(daysOf(e)[0]) }}
         onDeleted={() => go('/function-sheets')} />}
-      {modal === 'more' && (
-        <Sheet title="More" onClose={close}>
-          <div className="stack">
-            {!ro && ev.source !== 'outlook' && <button className="btn big" onClick={() => setModal('event')}>Event details</button>}
-            {!ro && <button className="btn big show-sm" onClick={() => setModal('build')}>Event Wizard</button>}
-            {!ro && <div className="swrow"><span>Tax exempt</span><Switch on={!!data.exempt} onChange={v => setData(x => ({ ...x, exempt: v }))} label="Tax exempt" /></div>}
-            <button className="btn big" onClick={async () => { close(); await word() }}>Word</button>
-            <button className="btn big" onClick={() => { close(); setTimeout(() => window.print(), 50) }}>Print or PDF</button>
-            <button className="btn big" onClick={async () => {
-              const { title, contact, phone, email, sponsor, guest_count } = ev
-              const i = await createInvoice({ event_id: ev.id, day, head: { title, contact, phone, email, sponsor, guest_count }, data: JSON.parse(JSON.stringify(data)) })
-              go(`/function-sheets/invoices/${i.id}`)
-            }}>Make invoice</button>
-            {manager && <button className="btn big danger" onClick={() => setModal('del')}>Delete function sheet</button>}
-          </div>
-        </Sheet>
-      )}
       {modal === 'del' && (
         <Sheet title="Are you sure you want to delete this function sheet?" onClose={close}
           footer={<><button className="btn" onClick={close}>No</button><button className="btn primary" onClick={askDelete}>Yes</button></>} />
